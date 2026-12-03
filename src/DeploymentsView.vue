@@ -462,8 +462,8 @@ const setLink = async (repo: string, stack: string): Promise<void> => {
             <!-- Not drawn from guesses while the first read is in flight: "0 running" would be a claim the list is about to
                  contradict. Absent for a board that never answered, which its body says. -->
             <Await v-if="loaded.state !== `failed`" :of="loaded" imprint="deployments.tally">
-                <StatusTally v-if="(board?.reachable && resources.length > 0) || boardEnvironments.length > 0" :items="counts" class="ml-2" />
-                <template #fallback><StatusTally :skeleton="2" class="ml-2" /></template>
+                <StatusTally v-if="(board?.reachable && resources.length > 0) || boardEnvironments.length > 0" :items="counts" />
+                <template #fallback><StatusTally :skeleton="2" /></template>
             </Await>
         </template>
 
