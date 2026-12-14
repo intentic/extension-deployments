@@ -2,6 +2,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
 import type { AgentRunPick } from "@intentic/sandbox-contract";
 import { ORPCError } from "@orpc/server";
+import type { AgentTurnRequest, PressedBy } from "./agent-turn.js";
 import { type DeployAction, type DeployOverviewResponse, type DeployResource, deviceConnection } from "../contract.js";
 import type { DeviceDaemon, StackOp } from "./device-daemon.js";
 import type { DeviceOperations } from "./device-operations.js";
@@ -29,7 +30,7 @@ export interface DeviceBoardDeps {
     readonly operations: DeviceOperations;
     readonly scan: RepoScanDeps;
     readonly repoDirs: () => Promise<string[]>;
-    readonly startAgent: (request: { kind: string; name: string; title: string; prompt: string; pick?: AgentRunPick | undefined }) => Promise<{ conversationId: string }>;
+    readonly startAgent: (request: AgentTurnRequest) => Promise<{ conversationId: string }>;
     readonly log: (message: string) => void;
     readonly now?: () => number;
 }
@@ -173,7 +174,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
 
     // `managed` names the repository when the stack is a managed environment (engine/): its fix ships through
     // a managed deploy, and its `.env` is filled by the daemon at each deploy, never a hand edit.
-    const fix = async (device: string, stack: string, pick: AgentRunPick | undefined, managed?: string): Promise<{ conversationId: string }> => {
+    const fix = async (device: string, stack: string, pick: AgentRunPick | undefined, managed?: string, pressedBy?: PressedBy): Promise<{ conversationId: string }> => {
         const found = await findStack(device, stack);
         const [resource] = deviceResources(device, [found]);
         const repo = managed ?? (await repoOf(device, stack));
@@ -194,13 +195,26 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
                 : `Never put a secret's value into the conversation: a variable it is missing goes into the .env beside its compose file on ${device}, written from the sandbox's stored secrets (a \`{{secret:NAME}}\` reference in the Bash tool, then \`devices copy\` to ${device}).`,
             ...(tail === "" ? [] : [`--- stack log tail ---\n${tail}`]),
         ].join("\n\n");
-        return deps.startAgent({ kind: "deploy-fix", name: stack, title: `Fix ${stack} on ${device}`, prompt, ...(pick === undefined ? {} : { pick }) });
+        return deps.startAgent({
+            kind: "deploy-fix",
+            name: stack,
+            title: `Fix ${stack} on ${device}`,
+            prompt,
+            ...(pick === undefined ? {} : { pick }),
+            ...(pressedBy === undefined ? {} : { pressedBy }),
+        });
     };
 
     // The environment a stack reads: which variables its compose file and code expect, filled into the `.env` beside it
     // on the computer from the sandbox's stored secrets. A turn rather than a form, because it passes the secret gates a
     // button cannot, and because finding which variables matter is reading code.
-    const environment = async (device: string, stack: string, given: string | undefined, pick: AgentRunPick | undefined): Promise<{ conversationId: string }> => {
+    const environment = async (
+        device: string,
+        stack: string,
+        given: string | undefined,
+        pick: AgentRunPick | undefined,
+        pressedBy?: PressedBy,
+    ): Promise<{ conversationId: string }> => {
         const listed = await gateway(deps.daemon.stacks(device));
         const repo = given ?? (await repoOf(device, stack));
         const folder = listed.stacks.find((entry) => entry.name === stack)?.workingDir ?? `${listed.root}/${stack}`;
@@ -212,7 +226,14 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
             `Write the .env WITHOUT ever showing a secret's value in this conversation: build the file in the Bash tool with \`{{secret:NAME}}\` references (they are replaced with the stored values when the command runs) into a private temporary file, then \`devices copy\` it to ${device}:${folder}/.env and delete the temporary file. List the stored secrets with \`secrets list\`; for one that is missing, ask the owner with \`secrets ask NAME --why "…"\` rather than inventing a value. Keep any variable the .env there already has unless it is wrong.`,
             `Then apply it: run_command on ${device} with \`docker compose -p ${stack} up -d\` in that folder, and check its services come up.`,
         ].join("\n\n");
-        return deps.startAgent({ kind: "deploy-env", name: stack, title: `Environment for ${stack} on ${device}`, prompt, ...(pick === undefined ? {} : { pick }) });
+        return deps.startAgent({
+            kind: "deploy-env",
+            name: stack,
+            title: `Environment for ${stack} on ${device}`,
+            prompt,
+            ...(pick === undefined ? {} : { pick }),
+            ...(pressedBy === undefined ? {} : { pressedBy }),
+        });
     };
 
     return { overview, action, logs, deploy, startDeploy, fix, environment, repoOf };

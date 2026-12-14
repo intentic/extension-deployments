@@ -3,7 +3,7 @@ import type { ExtensionServerApi, ExtensionServerContext, ServerActivation } fro
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { implement, ORPCError } from "@orpc/server";
 import { type DeployResource, deviceConnection } from "../contract.js";
-import { startAgentTurn } from "./agent-turn.js";
+import { pressedByOf, startAgentTurn } from "./agent-turn.js";
 import { deploymentsContract } from "./contract.js";
 import { deviceBoard } from "./device-board.js";
 import { daemonDevices } from "./device-daemon.js";
@@ -70,7 +70,8 @@ const originOf = (request: Request): string | undefined => {
 };
 
 export const activateServer = (api: ExtensionServerApi, _context: ExtensionServerContext, fetchFn: FetchFn = fetch): ServerActivation => {
-    const i = implement(deploymentsContract);
+    // Each handler is handed the request it answers, for who pressed (pressedByOf): a turn a button starts is theirs.
+    const i = implement(deploymentsContract).$context<{ readonly request: Request }>();
     // Ended by `deactivate`: every wait a tool holds on a deploy stops with it, and its timer with it.
     const lifetime = new AbortController();
     const store = fileKomodoStore(komodoStorePath(api.stateDir), legacyKomodoStorePath(api.workspaceRoot));
@@ -240,7 +241,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
             const [connection, resource] = await resolve(input.capability, input.kind, input.id);
             return upstream(komodoClient(connection, fetchFn).logs(input.kind, resource.name, LOG_TAIL));
         }),
-        fix: i.fix.handler(async ({ input }) => {
+        fix: i.fix.handler(async ({ input, context }) => {
             const [connection, resource] = await resolve(input.capability, input.kind, input.id);
             // Best-effort: the broken resource is often the one whose logs can't be read; still worth starting the
             // turn.
@@ -262,6 +263,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
                 title: `Fix deployment: ${resource.name}`,
                 prompt,
                 ...(input.pick === undefined ? {} : { pick: input.pick }),
+                pressedBy: pressedByOf(api, context.request),
             });
         }),
         // One of the owner's own computers, through the daemon's device-stack routes (device-board.ts).
@@ -273,13 +275,13 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
         }),
         deviceLogs: i.deviceLogs.handler(({ input }) => board.logs(input.device, input.id)),
         // A managed environment's stack is fixed and shipped through its repository's manifest, not as a plain stack.
-        deviceFix: i.deviceFix.handler(async ({ input }) => {
+        deviceFix: i.deviceFix.handler(async ({ input, context }) => {
             const managed = await deploys
                 .environments()
                 .then((read) => read.environments.find((environment) => environment.deviceId === input.device && environment.stack === input.id)?.repo)
                 // allow(silent-catch): a workspace whose manifests cannot be read now has no managed stack to point the fix at
                 .catch(() => undefined);
-            return board.fix(input.device, input.id, input.pick, managed);
+            return board.fix(input.device, input.id, input.pick, managed, pressedByOf(api, context.request));
         }),
         deviceSeen: i.deviceSeen.handler(async ({ input }) => {
             const at = Date.now();
@@ -287,7 +289,9 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
             return { seenAt: at };
         }),
         deviceDeploy: i.deviceDeploy.handler(({ input }) => board.deploy(input.device, input.repo, input.stack)),
-        deviceEnvironment: i.deviceEnvironment.handler(({ input }) => board.environment(input.device, input.stack, input.repo, input.pick)),
+        deviceEnvironment: i.deviceEnvironment.handler(({ input, context }) =>
+            board.environment(input.device, input.stack, input.repo, input.pick, pressedByOf(api, context.request)),
+        ),
         // The managed environments (engine/): read, and pressed, through this backend's own engine.
         environments: i.environments.handler(async () => {
             try {
@@ -317,7 +321,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
     const handler = new OpenAPIHandler(router);
     api.routes.mount(async (request) => {
         boardOrigin = originOf(request) ?? boardOrigin;
-        const { matched, response } = await handler.handle(request, { prefix: "/" });
+        const { matched, response } = await handler.handle(request, { prefix: "/", context: { request } });
         return matched ? response : undefined;
     });
 

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ORPCError } from "@orpc/server";
 import { beforeEach, describe, expect, test } from "vitest";
+import type { AgentTurnRequest } from "./agent-turn.js";
 import { deviceBoard } from "./device-board.js";
 import type { DeviceDaemon, DeviceDeployed, StackOp } from "./device-daemon.js";
 import { deviceOperations } from "./device-operations.js";
@@ -53,7 +54,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 describe("deviceBoard", () => {
     let root: string;
     let fake: ReturnType<typeof fakeDaemon>;
-    let agents: { kind: string; prompt: string }[];
+    let agents: AgentTurnRequest[];
     let board: ReturnType<typeof deviceBoard>;
 
     beforeEach(async () => {
@@ -144,8 +145,11 @@ describe("deviceBoard", () => {
 
     test("an environment turn names the folder and keeps secret values out of the conversation", async () => {
         fake.setStacks({ root: "/srv", stacks: [] });
-        await board.environment("z440", "shop", "shop", undefined);
+        const pressedBy = { kind: "person", assertion: "owner-pressed" };
+        await board.environment("z440", "shop", "shop", { agent: "claude", model: "claude-opus-4-8" }, pressedBy);
         expect(agents).toHaveLength(1);
+        // The pick rides with whoever made it, or the sandbox runs the turn on the job's setup.
+        expect(agents[0]).toMatchObject({ pick: { agent: "claude", model: "claude-opus-4-8" }, pressedBy });
         expect(agents[0]?.kind).toBe("deploy-env");
         expect(agents[0]?.prompt).toContain("/srv/shop");
         expect(agents[0]?.prompt).toContain("{{secret:NAME}}");

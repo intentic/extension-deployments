@@ -22048,9 +22048,12 @@ var EnvironmentAnswerSchema = object({ record: DeployRecordWireSchema });
 var TITLE_MAX = 80;
 var seq = 0;
 var mintConversationId = (kind, name, now) => `${kind}-${name.replaceAll(/[^a-zA-Z0-9-]/g, "-").slice(0, 32)}-${now.toString(36)}${(seq++).toString(36)}`;
+var callerApiOf = (api) => api;
+/** Who pressed the board's button, as the daemon vouched for them on this request through `/x`. */
+var pressedByOf = (api, request) => callerApiOf(api).caller(request);
 var startAgentTurn = async (api, request) => {
 	const conversationId = mintConversationId(request.kind, request.name, Date.now());
-	await api.daemon.json(`/agent`, {
+	await (request.pressedBy === void 0 ? api.daemon : callerApiOf(api).daemon.asCaller(request.pressedBy)).json(`/agent`, {
 		method: "POST",
 		body: JSON.stringify({
 			prompt: request.prompt,
@@ -22453,7 +22456,7 @@ var deviceBoard = (deps) => {
 		return { ok: true };
 	};
 	const repoOf = async (device, stack) => Object.entries(await deps.store.links(deviceConnection(device))).find(([, linked]) => linked === stack)?.[0];
-	const fix = async (device, stack, pick, managed) => {
+	const fix = async (device, stack, pick, managed, pressedBy) => {
 		const found = await findStack(device, stack);
 		const [resource] = deviceResources(device, [found]);
 		const repo = managed ?? await repoOf(device, stack);
@@ -22471,10 +22474,11 @@ var deviceBoard = (deps) => {
 			name: stack,
 			title: `Fix ${stack} on ${device}`,
 			prompt,
-			...pick === void 0 ? {} : { pick }
+			...pick === void 0 ? {} : { pick },
+			...pressedBy === void 0 ? {} : { pressedBy }
 		});
 	};
-	const environment = async (device, stack, given, pick) => {
+	const environment = async (device, stack, given, pick, pressedBy) => {
 		const listed = await gateway(deps.daemon.stacks(device));
 		const repo = given ?? await repoOf(device, stack);
 		const folder = listed.stacks.find((entry) => entry.name === stack)?.workingDir ?? `${listed.root}/${stack}`;
@@ -22489,7 +22493,8 @@ var deviceBoard = (deps) => {
 			name: stack,
 			title: `Environment for ${stack} on ${device}`,
 			prompt,
-			...pick === void 0 ? {} : { pick }
+			...pick === void 0 ? {} : { pick },
+			...pressedBy === void 0 ? {} : { pressedBy }
 		});
 	};
 	return {
@@ -25665,7 +25670,7 @@ var originOf = (request) => {
 	return url.protocol === "https:" || url.protocol === "http:" ? url.origin : void 0;
 };
 var activateServer = (api, _context, fetchFn = fetch) => {
-	const i = implement(deploymentsContract);
+	const i = implement(deploymentsContract).$context();
 	const lifetime = new AbortController();
 	const store = fileKomodoStore(komodoStorePath(api.stateDir), legacyKomodoStorePath(api.workspaceRoot));
 	const scan = {
@@ -25802,7 +25807,7 @@ var activateServer = (api, _context, fetchFn = fetch) => {
 			const [connection, resource] = await resolve(input.capability, input.kind, input.id);
 			return upstream(komodoClient(connection, fetchFn).logs(input.kind, resource.name, LOG_TAIL));
 		}),
-		fix: i.fix.handler(async ({ input }) => {
+		fix: i.fix.handler(async ({ input, context }) => {
 			const [connection, resource] = await resolve(input.capability, input.kind, input.id);
 			const log = await komodoClient(connection, fetchFn).logs(input.kind, resource.name, LOG_TAIL).catch(() => ({
 				stdout: "",
@@ -25821,7 +25826,8 @@ var activateServer = (api, _context, fetchFn = fetch) => {
 				name: resource.name,
 				title: `Fix deployment: ${resource.name}`,
 				prompt,
-				...input.pick === void 0 ? {} : { pick: input.pick }
+				...input.pick === void 0 ? {} : { pick: input.pick },
+				pressedBy: pressedByOf(api, context.request)
 			});
 		}),
 		deviceOverview: i.deviceOverview.handler(({ input }) => board.overview(input.device)),
@@ -25831,9 +25837,9 @@ var activateServer = (api, _context, fetchFn = fetch) => {
 			return { ok: true };
 		}),
 		deviceLogs: i.deviceLogs.handler(({ input }) => board.logs(input.device, input.id)),
-		deviceFix: i.deviceFix.handler(async ({ input }) => {
+		deviceFix: i.deviceFix.handler(async ({ input, context }) => {
 			const managed = await deploys.environments().then((read) => read.environments.find((environment) => environment.deviceId === input.device && environment.stack === input.id)?.repo).catch(() => void 0);
-			return board.fix(input.device, input.id, input.pick, managed);
+			return board.fix(input.device, input.id, input.pick, managed, pressedByOf(api, context.request));
 		}),
 		deviceSeen: i.deviceSeen.handler(async ({ input }) => {
 			const at = Date.now();
@@ -25841,7 +25847,7 @@ var activateServer = (api, _context, fetchFn = fetch) => {
 			return { seenAt: at };
 		}),
 		deviceDeploy: i.deviceDeploy.handler(({ input }) => board.deploy(input.device, input.repo, input.stack)),
-		deviceEnvironment: i.deviceEnvironment.handler(({ input }) => board.environment(input.device, input.stack, input.repo, input.pick)),
+		deviceEnvironment: i.deviceEnvironment.handler(({ input, context }) => board.environment(input.device, input.stack, input.repo, input.pick, pressedByOf(api, context.request))),
 		environments: i.environments.handler(async () => {
 			try {
 				const read = await deploys.environments();
@@ -25887,7 +25893,10 @@ var activateServer = (api, _context, fetchFn = fetch) => {
 	const handler = new OpenAPIHandler(router);
 	api.routes.mount(async (request) => {
 		boardOrigin = originOf(request) ?? boardOrigin;
-		const { matched, response } = await handler.handle(request, { prefix: "/" });
+		const { matched, response } = await handler.handle(request, {
+			prefix: "/",
+			context: { request }
+		});
 		return matched ? response : void 0;
 	});
 	return { deactivate: async () => {

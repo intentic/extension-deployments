@@ -17,7 +17,9 @@ your repositories declare in `.intentic/stacks.json`.
 - Act on what is running: deploy, restart, start, stop, pull-and-deploy, and start an agent to fix a broken one. That
   agent runs as the **Deployment fixes** job the manifest declares (`contributes.modelRoles`, `deployment-fix`,
   suggested High), which the owner puts on a model setup in Sandbox ▸ Agent ▸ Models; the sandbox's own table held it
-  until 2026-11-26, under the same id.
+  until 2026-11-26, under the same id. The turn starts as whoever pressed (`api.daemon.asCaller`), so a model they
+  picked on the button's caret applies; without them the sandbox runs it on the job's setup, whatever it names
+  (2026-12-14), which is why `engines` asks for 2.53.
 - Run a sandbox from a host folder: point a Komodo stack at a folder already on one of its servers (what
   `ic sandbox compose <slug> --out <dir>` writes there), with `files_on_host` and `run_directory`, created by
   name (default `intentic-<slug>`), then deployed. Running the same folder again redeploys its stack; a name another

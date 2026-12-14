@@ -13,6 +13,24 @@ let seq = 0;
 const mintConversationId = (kind: string, name: string, now: number): string =>
     `${kind}-${name.replaceAll(/[^a-zA-Z0-9-]/g, "-").slice(0, 32)}-${now.toString(36)}${(seq++).toString(36)}`;
 
+// (2026-12-14) What this backend uses of the host's api that arrived in extension API 2.53.0, after the published
+// @intentic/extension-api it builds against: who pressed (`caller`) and starting a turn as them (`daemon.asCaller`). The
+// manifest's `engines.intentic` floor (^2.53.0) guarantees both at runtime; drop this for the SDK's own types once the
+// dependency is at least that.
+export interface PressedBy {
+    readonly kind: string;
+    readonly assertion: string;
+}
+interface CallerApi {
+    readonly caller: (request: Request) => PressedBy | undefined;
+    readonly daemon: { asCaller(caller: PressedBy): Pick<ExtensionServerApi["daemon"], "json"> };
+}
+// SAFETY: the host this runs in is at least 2.53.0 (`engines.intentic`), whose api carries what CallerApi types.
+const callerApiOf = (api: ExtensionServerApi): CallerApi => api as unknown as CallerApi;
+
+/** Who pressed the board's button, as the daemon vouched for them on this request through `/x`. */
+export const pressedByOf = (api: ExtensionServerApi, request: Request): PressedBy | undefined => callerApiOf(api).caller(request);
+
 export interface AgentTurnRequest {
     // The id's prefix, which also says what started it on the fleet board ("deploy-fix", "deploy-env").
     readonly kind: string;
@@ -20,13 +38,18 @@ export interface AgentTurnRequest {
     readonly title: string;
     readonly prompt: string;
     readonly pick?: AgentRunPick | undefined;
+    // Whoever pressed: the turn starts as them, held to their access, and the model they picked is theirs.
+    readonly pressedBy?: PressedBy | undefined;
 }
 
-// A detached run with a fleet card; `unattended` defers to the default list unless a pick overrides it. A refusal (no
-// model to run on, the owner's limits) is the caller's CONFLICT, in the daemon's words.
+// A detached run with a fleet card; `unattended` defers to the `deployment-fix` job's setup unless the person who pressed
+// picked a model. A pick rides only with them (`asCaller`): a run this extension starts as itself runs on the job's setup,
+// whatever it names (2026-12-14). A refusal (no model to run on, the owner's limits) is the caller's CONFLICT, in the
+// daemon's words.
 export const startAgentTurn = async (api: ExtensionServerApi, request: AgentTurnRequest): Promise<{ conversationId: string }> => {
     const conversationId = mintConversationId(request.kind, request.name, Date.now());
-    await api.daemon
+    const doors = request.pressedBy === undefined ? api.daemon : callerApiOf(api).daemon.asCaller(request.pressedBy);
+    await doors
         .json(`/agent`, {
             method: "POST",
             body: JSON.stringify({
