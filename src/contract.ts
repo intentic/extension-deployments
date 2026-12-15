@@ -137,6 +137,10 @@ export const DeployOverviewResponseSchema = z.object({
     // can take minutes (a pull, a build), longer than any request may stay open, so it runs on in the backend and the
     // board reads its outcome here instead of from the press that started it.
     operations: z.array(z.lazy(() => DeployOperationSchema)).default([]),
+    // Device boards only: the Intentic sandboxes that computer runs. Never rows here (a sandbox is not a compose stack,
+    // and Devices drives it), but named, so a computer running a dozen does not read as one running only its stacks, and
+    // a stack named like a sandbox (a repository's dev database) is not taken for it. Absent when the daemon could not say.
+    sandboxes: z.array(z.object({ name: z.string(), running: z.boolean() })).optional(),
 });
 export type DeployOverviewResponse = z.infer<typeof DeployOverviewResponseSchema>;
 

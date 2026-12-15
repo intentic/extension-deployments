@@ -25,8 +25,10 @@ your repositories declare in `.intentic/stacks.json`.
   name (default `intentic-<slug>`), then deployed. Running the same folder again redeploys its stack; a name another
   stack already uses (git-backed, defined in Komodo, or another folder's) is refused rather than repointed.
 - Read and drive the compose stacks on a paired computer (a device card) through the daemon's device-stack routes, each
-  row naming the folder its compose project runs from (a repository's own dev stack reads apart from a deploy), and
-  deploy a workspace repository there: its committed HEAD is packed in the sandbox, carried over the device link and
+  row naming the folder its compose project runs from (a repository's own dev stack reads apart from a deploy). The
+  computer's Intentic sandboxes are never rows (Devices drives them), but its board names them under "Sandboxes", read
+  from the daemon's device list, with the way to Devices. A workspace
+  repository deploys there too: its committed HEAD is packed in the sandbox, carried over the device link and
   started with `docker compose up -d --build`. A `.env` beside the stack on the computer is never sent or overwritten;
   "Set up its .env with the agent" starts a turn that fills it from stored secrets, through the secret gates a turn has.
 - Own the managed environments, policy and all: the compose stacks a repository declares in `.intentic/stacks.json`

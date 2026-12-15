@@ -1,6 +1,7 @@
 import type { ExtensionServerApi } from "@intentic/extension-api";
 import { z } from "zod";
-import { type DeviceStacks, DeviceStacksSchema } from "./native-overview.js";
+import { DevicesWireSchema } from "../deploysWire.js";
+import { type DeviceStacks, DeviceStacksSchema, sandboxesOf } from "./native-overview.js";
 
 // The daemon's device-stack routes (system.contract.ts: deviceStacks, deviceStackOp, deviceStackLogs, deployDeviceStack),
 // behind one client shape so the board's handlers and the agent's tools are tested with a fake. Called through
@@ -21,6 +22,8 @@ export interface DeviceDaemon {
     readonly op: (device: string, stack: string, op: StackOp) => Promise<string>;
     readonly logs: (device: string, stack: string, tail: number) => Promise<string>;
     readonly deploy: (device: string, stack: string, repo: string) => Promise<DeviceDeployed>;
+    // The Intentic sandboxes the computer runs, which its stack listing leaves out; undefined when nobody could look.
+    readonly sandboxes?: (device: string) => Promise<{ name: string; running: boolean }[] | undefined>;
 }
 
 // Reading is a docker listing on the far side of a device link: seconds, or a minute on a loaded machine.
@@ -74,5 +77,6 @@ export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">): DeviceDa
         op: async (device, stack, op) => (await call(`${base(device)}/${segment(stack)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
         logs: async (device, stack, tail) => (await call(`${base(device)}/${segment(stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS)).text,
         deploy: (device, stack, repo) => call(`${base(device)}/${segment(stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS, { repo }),
+        sandboxes: async (device) => sandboxesOf(device, (await call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS)).devices),
     };
 };

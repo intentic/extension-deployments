@@ -72,7 +72,16 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
         const repoDirs = await deps.repoDirs();
         const operations = [...deps.operations.list(connection)];
         const remembered = await deps.memory.memory(connection);
+        // Read beside the stacks, and never what fails the board: a computer whose sandboxes could not be listed still shows them.
+        const sandboxesRead = (deps.daemon.sandboxes?.(device) ?? Promise.resolve(undefined)).catch((error: unknown) => {
+            deps.log(`could not list the sandboxes on "${device}": ${errorMessage(error)}`);
+            return undefined;
+        });
         const common = { source: "device" as const, komodoUrl: "", operations, ...(seenAt === undefined ? {} : { seenAt }) };
+        const withSandboxes = async () => {
+            const sandboxes = await sandboxesRead;
+            return sandboxes === undefined ? {} : { sandboxes };
+        };
         let listed;
         try {
             listed = await deps.daemon.stacks(device);
@@ -81,6 +90,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
             deps.log(`device board unreachable for "${device}": ${reason}`);
             return {
                 ...common,
+                ...(await withSandboxes()),
                 reachable: false,
                 unreachableReason: reason,
                 repos: await repoLinks(deps.scan, repoDirs, [], links),
@@ -113,6 +123,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
         );
         return {
             ...common,
+            ...(await withSandboxes()),
             deviceRoot: listed.root,
             reachable: true,
             repos: await repoLinks(

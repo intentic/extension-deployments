@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DeployOverviewResponseSchema } from "../contract.js";
 import { incidents } from "../incidents.js";
-import { type DeviceStack, deviceResources, EMPTY_MEMORY, foldStates, stackState } from "./native-overview.js";
+import { type DeviceStack, deviceResources, EMPTY_MEMORY, foldStates, sandboxesOf, stackState } from "./native-overview.js";
 
 const service = (name: string, state: string, status: string, health?: string) => ({
     service: name,
@@ -78,6 +78,34 @@ describe("deviceResources", () => {
         const resources = deviceResources("z440", [stack("web", [service("api", "running", "Up")])]);
         const parsed = DeployOverviewResponseSchema.parse({ source: "device", komodoUrl: "", reachable: true, resources, servers: [], alerts: [] });
         expect(parsed.operations).toEqual([]);
+    });
+});
+
+describe("sandboxesOf", () => {
+    const row = (card: string, hostId: string, sandboxes?: { slug: string; name?: string; running: boolean }[]) => ({
+        card,
+        hostId,
+        ...(sandboxes === undefined ? {} : { sandboxes }),
+    });
+
+    test("reads the board's own computer's row, by the owner's name for each sandbox, else its slug", () => {
+        const rows = [
+            row("z440", "z440", [{ slug: "sandbox-1", running: true }]),
+            row("rog", "rog", [
+                { slug: "sandbox-b048", name: "mig", running: false },
+                { slug: "sandbox-8278", running: true },
+            ]),
+        ];
+        expect(sandboxesOf("rog", rows)).toEqual([
+            { name: "mig", running: false },
+            { name: "sandbox-8278", running: true },
+        ]);
+    });
+
+    test("a computer the list lacks, or one whose row could not list them, is not one that runs none", () => {
+        expect(sandboxesOf("omen", [row("rog", "rog", [])])).toBeUndefined();
+        expect(sandboxesOf("rog", [row("rog", "rog")])).toBeUndefined();
+        expect(sandboxesOf("rog", [row("rog", "rog", [])])).toEqual([]);
     });
 });
 

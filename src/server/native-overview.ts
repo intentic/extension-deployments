@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { DeployAlert, DeployResource, DeployServer, DeployState } from "../contract.js";
+import type { DeviceRowWire } from "../deploysWire.js";
+import { resolveDevice } from "./engine/devices.js";
 
 // One connected computer's compose stacks, in the board's vocabulary: the same rows, host strip and alert log a Komodo
 // board draws, so the view needs no second shape. Pure, so the mapping is tested without a daemon or a Docker.
@@ -96,6 +98,12 @@ export const deviceResources = (device: string, stacks: readonly DeviceStack[]):
                 url: "",
             };
         });
+
+// The sandboxes the board's computer runs, from the daemon's device list (GET /system/devices): each by the owner's name
+// for it, else its slug. Undefined when the list has no row for the computer or its row could not list them (a switch
+// that is off), which is not the same as a computer that runs none. Pure.
+export const sandboxesOf = (device: string, rows: readonly DeviceRowWire[]): { name: string; running: boolean }[] | undefined =>
+    resolveDevice(device, rows)?.row?.sandboxes?.map((box) => ({ name: box.name ?? box.slug, running: box.running }));
 
 // The host strip: the computer itself, answering or not. It reports no gauges through this route.
 export const deviceServer = (device: string, reachable: boolean): DeployServer => ({

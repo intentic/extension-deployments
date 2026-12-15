@@ -64,19 +64,21 @@ describe("deviceBoard", () => {
         await mkdir(join(root, "notes", ".git"), { recursive: true });
         fake = fakeDaemon();
         agents = [];
-        board = deviceBoard({
-            daemon: fake.daemon,
-            store: fileKomodoStore(join(root, "state", "komodo.json")),
-            memory: fileNativeStore(join(root, "state", "native.json")),
-            operations: deviceOperations(),
-            scan: { root, read: readFileOrUndefined },
-            repoDirs: async () => [join(root, "notes"), join(root, "shop")],
-            startAgent: async (request) => {
-                agents.push(request);
-                return { conversationId: "c1" };
-            },
-            log: () => {},
-        });
+        board = deviceBoard(deps());
+    });
+
+    const deps = () => ({
+        daemon: fake.daemon,
+        store: fileKomodoStore(join(root, "state", "komodo.json")),
+        memory: fileNativeStore(join(root, "state", "native.json")),
+        operations: deviceOperations(),
+        scan: { root, read: readFileOrUndefined },
+        repoDirs: async () => [join(root, "notes"), join(root, "shop")],
+        startAgent: async (request: AgentTurnRequest) => {
+            agents.push(request);
+            return { conversationId: "c1" };
+        },
+        log: () => {},
     });
 
     test("an unreachable computer degrades to a board that says why", async () => {
@@ -86,6 +88,19 @@ describe("deviceBoard", () => {
         expect(overview.servers).toEqual([{ id: "z440", name: "z440", state: "unreachable", url: "" }]);
         // The repos are still there to deploy once it answers.
         expect(overview.repos.map((repo) => repo.repo)).toEqual(["shop"]);
+    });
+
+    test("names the computer's sandboxes beside its stacks, and a listing that fails leaves the board whole", async () => {
+        fake.daemon = { ...fake.daemon, sandboxes: async () => [{ name: "mig", running: true }] };
+        const named = deviceBoard({ ...deps(), daemon: fake.daemon });
+        expect((await named.overview("rog")).sandboxes).toEqual([{ name: "mig", running: true }]);
+
+        const failing = deviceBoard({ ...deps(), daemon: { ...fake.daemon, sandboxes: async () => Promise.reject(new Error("switch off")) } });
+        const overview = await failing.overview("rog");
+        expect(overview.reachable).toBe(true);
+        expect(overview).not.toHaveProperty("sandboxes");
+        // A daemon fake (or an older client) with no sandbox reader says nothing of them.
+        expect(await board.overview("rog")).not.toHaveProperty("sandboxes");
     });
 
     test("a deploy answers at once, shows while it runs, links the repo and records the commit", async () => {

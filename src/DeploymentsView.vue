@@ -14,6 +14,7 @@ import type { DeployEnvironmentWire, StackRefWire } from "./deploysWire";
 import { host } from "./host.js";
 import {
     Await,
+    Button,
     Notice,
     noticeOf,
     type NoticeModel,
@@ -43,6 +44,7 @@ import IncidentRow from "./IncidentRow.vue";
 import KomodoLink from "./KomodoLink.vue";
 import RepoLinkRow from "./RepoLinkRow.vue";
 import ResourceRow from "./ResourceRow.vue";
+import { sandboxNote } from "./sandboxNote";
 import ServerMeta from "./ServerMeta.vue";
 import { useDeploymentBoard } from "./useDeploymentBoard";
 import { useEnvironments } from "./useEnvironments";
@@ -276,6 +278,9 @@ const groups = computed<ServerGroup[]>(() => {
         ...[...byServer.entries()].filter(([name]) => !known.has(name)).map(([name, list]) => ({ label: name, server: undefined, resources: list })),
     ];
 });
+
+// A computer's sandboxes, named once below its stacks (sandboxNote.ts), with the way to where they are driven.
+const sandboxes = computed(() => (isDevice.value ? sandboxNote(deviceName.value, board.value?.sandboxes) : undefined));
 
 // An empty host gets one row, not a group of its own, or several empty hosts read as walls of "nothing deployed".
 const carrying = computed(() => groups.value.filter((group) => group.resources.length > 0));
@@ -564,6 +569,15 @@ const setLink = async (repo: string, stack: string): Promise<void> => {
                             @fix="(resource, pick) => askAgent(resource, resource.id, pick)"
                             @environment="environmentFor"
                         />
+                    </RowGroup>
+
+                    <!-- The computer's sandboxes: never stacks, so not rows above, but said, with the way to Devices. -->
+                    <RowGroup v-if="sandboxes" label="Sandboxes">
+                        <Row icon="box" :title="sandboxes.title" :description="sandboxes.description">
+                            <template #control>
+                                <Button label="Open Devices" size="small" tier="quiet" @click="api.navigate(`/devices`)" />
+                            </template>
+                        </Row>
                     </RowGroup>
 
                     <!-- Empty hosts: one shared list, still carrying the state and figures that make an empty box worth knowing. -->

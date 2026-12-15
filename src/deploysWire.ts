@@ -194,6 +194,8 @@ export const DeviceRowWireSchema = z.looseObject({
     hostId: z.string().optional(),
     online: z.boolean().optional(),
     facts: z.looseObject({ features: z.array(z.string()).optional() }).optional(),
+    // The Intentic sandboxes the computer holds, as its agent listed them; absent when nobody could look.
+    sandboxes: z.array(z.looseObject({ slug: z.string(), name: z.string().optional(), running: z.boolean() })).optional(),
 });
 export type DeviceRowWire = z.infer<typeof DeviceRowWireSchema>;
 export const DevicesWireSchema = z.looseObject({ devices: z.array(DeviceRowWireSchema).default([]) });
