@@ -60,6 +60,15 @@ describe("deviceResources", () => {
         expect(rows[0]?.services).toEqual([{ name: "api", image: "ghcr.io/acme/api:1", updateAvailable: false }]);
     });
 
+    test("says the folder a stack runs from, and nothing when compose recorded none", () => {
+        const [repo, bare] = deviceResources("rog", [
+            stack("mig", [service("postgres", "exited", "Exited (0) 4 weeks ago")], { workingDir: "/home/radarsu/repositories/mig" }),
+            stack("web", [service("api", "running", "Up")]),
+        ]);
+        expect(repo?.folder).toBe("/home/radarsu/repositories/mig");
+        expect(bare).not.toHaveProperty("folder");
+    });
+
     test("names what is wrong with which service in the status line", () => {
         const [row] = deviceResources("z440", [stack("web", [service("api", "running", "Up 1 hour (unhealthy)", "unhealthy"), service("db", "running", "Up")])]);
         expect(row?.status).toBe("api: unhealthy");

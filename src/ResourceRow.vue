@@ -18,6 +18,7 @@ import {
 import { host } from "./host";
 import KomodoLink from "./KomodoLink.vue";
 import { computed, ref, watch } from "vue";
+import { folderLabel } from "./folder";
 import { imageLabel, STATE_LOOK, stateInk } from "./stateVisual";
 import { useResourceLogs } from "./useDeploymentBoard";
 
@@ -123,6 +124,8 @@ const stop = (): void => {
             <span class="flex min-w-0 items-center gap-x-2">
                 <span class="shrink-0">{{ resource.status ?? look.label }}</span>
                 <span v-if="stackNote" class="shrink-0 text-subtle/70">{{ stackNote }}</span>
+                <!-- Where it runs from: a repository's dev stack and a deploy of the same name read apart at a glance. -->
+                <span v-if="resource.folder" class="min-w-0 truncate font-mono text-subtle/70" v-tooltip.top="resource.folder">{{ folderLabel(resource.folder) }}</span>
                 <span v-if="resource.image" class="min-w-0 truncate font-mono" v-tooltip.top="resource.image">{{ imageLabel(resource.image) }}</span>
             </span>
         </template>

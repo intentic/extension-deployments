@@ -35,6 +35,9 @@ export const DeployResourceSchema = z.object({
     // Host it runs on; the view's grouping key. Absent when Komodo hasn't placed the resource yet.
     server: z.string().optional(),
     image: z.string().optional(),
+    // On one of the owner's computers: the folder its compose project runs from, as compose recorded it. What tells a
+    // repository's own dev stack (`~/repositories/mig`) from a deploy, and both from a sandbox of the same name.
+    folder: z.string().optional(),
     // A newer image at the same tag; an opportunity, not a breakage, so it never tones the rail `danger`.
     updateAvailable: z.boolean(),
     // Stacks only; empty when the stack has nothing deployed yet.

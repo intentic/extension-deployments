@@ -89,6 +89,7 @@ export const deviceResources = (device: string, stacks: readonly DeviceStack[]):
                 status: stackStatus(stack),
                 server: device,
                 ...(image === undefined ? {} : { image }),
+                ...(stack.workingDir === undefined ? {} : { folder: stack.workingDir }),
                 // Docker answers nothing about newer images without pulling them; `Update` (pull) is still on every row.
                 updateAvailable: false,
                 services: stack.services.map((service) => ({ name: service.service, image: service.image, updateAvailable: false })),
