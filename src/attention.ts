@@ -1,8 +1,9 @@
-import { connectionRoutes, type DeployOverviewResponse, DeployOverviewResponseSchema, DeploySeenResponseSchema, deviceOf, isDeviceConnection } from "./contract";
+import { connectionRoutes, type DeployOverviewResponse, DeploySeenResponseSchema, deviceOf, isDeviceConnection } from "./contract";
 import type { ViewBadge } from "@intentic/extension-api";
 import { sandboxPoll, sandboxValue } from "@intentic/extension-api";
 import { type Incident, incidents, incidentTooltip, topTier, unseenIncidents } from "./incidents";
 import { host } from "./host";
+import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
 
 // Rail badge source: module state owned by activate(), not the view, so it updates even while nobody is looking at
 // Deployments. Polled per connection, since a sandbox can hold multiple Komodo capabilities; the one rail tile sums them
@@ -11,7 +12,10 @@ import { host } from "./host";
 // Not a sandboxRef: written from inside the render computed, so a reactive ref here would self-loop.
 const watched = sandboxValue<readonly string[]>(() => []);
 
-// Accumulates onto `previous`: one unreachable Komodo must not clear another's last-known board.
+// Accumulates onto `previous`: one unreachable Komodo must not clear another's last-known board. Each board is read
+// through the host's cache under the view's own key (overviewQuery.ts): while the view is open and polling every
+// OVERVIEW_POLL_MS, an answer younger than that is taken as it stands, so the badge never asks a second time for what the
+// view has just read, and a read made here while the view is closed is the one it opens on.
 const {
     state: boards,
     start: startDeployAttention,
@@ -25,7 +29,7 @@ const {
         const next = new Map(previous);
         for (const capability of watched.value) {
             try {
-                next.set(capability, DeployOverviewResponseSchema.parse(await api.backend.json(`${connectionRoutes(capability)}/overview`)));
+                next.set(capability, await api.sandbox.fetch({ ...overviewQuery(capability), staleTime: OVERVIEW_POLL_MS }));
             } catch {
                 // Failed fetch: this connection keeps its last known board.
             }

@@ -1,9 +1,27 @@
-import type { IntenticApi } from "@intentic/extension-api";
+import type { HostQuery, IntenticApi } from "@intentic/extension-api";
 import { computed, nextTick, ref, watchEffect } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { deployBadge, deploymentsBadge, watchConnections } from "./attention";
 import { bindHost } from "./host";
+import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
+
+// The host's cache as the badge meets it through `api.sandbox.fetch`: an entry younger than the read's `staleTime` is
+// answered as it stands, anything else is asked for and stored. `key` scopes as the host's does, by a fixed sandbox.
+const cachingSandbox = (cache = new Map<string, { readonly data: unknown; readonly at: number }>()) => ({
+    reachable: () => true,
+    key: (...parts: readonly string[]) => [`sandbox`, ...parts],
+    fetch: async (query: HostQuery) => {
+        const key = JSON.stringify(query.queryKey);
+        const held = cache.get(key);
+        if (held !== undefined && Date.now() - held.at < (query.staleTime ?? 0)) {
+            return held.data;
+        }
+        const data = await query.queryFn();
+        cache.set(key, { data, at: Date.now() });
+        return data;
+    },
+});
 
 // Pins that watchConnections (called from detect(), inside the host's render computed) must not leave that computed
 // depending on its own writes, or a self-dirtying reactive list loops until Vue gives up and hangs the shell.
@@ -37,11 +55,11 @@ describe(`watchConnections`, () => {
     it(`polls a newly seen connection at once, so its tile badges on first render`, async () => {
         const asked: string[] = [];
         bindHost({
-            sandbox: { reachable: () => true },
+            sandbox: cachingSandbox(),
             backend: {
                 json: (path: string) => {
                     asked.push(path);
-                    return Promise.resolve({ reachable: true, alerts: [], resources: [], servers: [] });
+                    return Promise.resolve({ komodoUrl: `https://komodo.example`, reachable: true, alerts: [], resources: [], servers: [] });
                 },
             },
         } as unknown as IntenticApi);
@@ -56,6 +74,31 @@ describe(`watchConnections`, () => {
         watchConnections([`production`]);
         await nextTick();
         expect(asked).toHaveLength(1);
+    });
+
+    // The view polls the same board every 10s under its own key; the badge reading it apart asked the backend, and Komodo
+    // behind it, twice for one answer.
+    it(`reads the board under the view's own cache key, taking the view's fresh answer without asking again`, async () => {
+        const asked: string[] = [];
+        const cache = new Map<string, { readonly data: unknown; readonly at: number }>();
+        bindHost({
+            sandbox: cachingSandbox(cache),
+            backend: {
+                json: (path: string) => {
+                    asked.push(path);
+                    return Promise.resolve({ komodoUrl: `https://komodo.example`, reachable: true, alerts: [], resources: [], servers: [] });
+                },
+            },
+        } as unknown as IntenticApi);
+        // What the open view just read, under the key its query uses.
+        const viewRead = { komodoUrl: `https://komodo.example`, reachable: false, alerts: [], resources: [], servers: [] };
+        cache.set(JSON.stringify(overviewQuery(`production`).queryKey), { data: viewRead, at: Date.now() - OVERVIEW_POLL_MS / 2 });
+
+        watchConnections([`production`]);
+
+        await vi.waitFor(() => expect(deployBadge(`production`)).toEqual({ mark: `exclamation-circle`, tone: `warning`, tooltip: `can't reach Komodo` }));
+        expect(asked).toEqual([]);
+        expect(overviewQuery(`production`).queryKey).toEqual([`sandbox`, `komodo-overview`, `production`]);
     });
 });
 
@@ -84,7 +127,7 @@ describe(`deploymentsBadge`, () => {
 
     const serve = async (boards: Record<string, unknown>): Promise<void> => {
         bindHost({
-            sandbox: { reachable: () => true },
+            sandbox: cachingSandbox(),
             backend: { json: (path: string) => Promise.resolve(boards[path.split(`/`)[1] ?? ``]) },
         } as unknown as IntenticApi);
         watchConnections(Object.keys(boards));

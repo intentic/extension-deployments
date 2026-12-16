@@ -21777,7 +21777,12 @@ var DevicesWireSchema = looseObject({ devices: array(looseObject({
 	card: string().optional(),
 	hostId: string().optional(),
 	online: boolean().optional(),
-	facts: looseObject({ features: array(string()).optional() }).optional()
+	facts: looseObject({ features: array(string()).optional() }).optional(),
+	sandboxes: array(looseObject({
+		slug: string(),
+		name: string().optional(),
+		running: boolean()
+	})).optional()
 })).default([]) });
 var StackOwnerWireSchema = looseObject({
 	sandbox: string(),
@@ -21879,6 +21884,7 @@ var DeployResourceSchema = object({
 	status: string().optional(),
 	server: string().optional(),
 	image: string().optional(),
+	folder: string().optional(),
 	updateAvailable: boolean(),
 	services: array(DeployServiceSchema),
 	url: string()
@@ -21940,7 +21946,11 @@ var DeployOverviewResponseSchema = object({
 	servers: array(DeployServerSchema),
 	alerts: array(DeployAlertSchema),
 	seenAt: number$1().optional(),
-	operations: array(lazy(() => DeployOperationSchema)).default([])
+	operations: array(lazy(() => DeployOperationSchema)).default([]),
+	sandboxes: array(object({
+		name: string(),
+		running: boolean()
+	})).optional()
 });
 var DeployCapabilityParamSchema = object({ capability: string() });
 var DeployActionSchema = _enum([
@@ -22227,6 +22237,37 @@ var repoLinks = async (deps, repoDirs, stacks, links) => {
 	return found;
 };
 //#endregion
+//#region src/server/engine/devices.ts
+var ENVIRONMENT_SEPARATOR = "::";
+var NATIVE = "native";
+var resolveDevice = (named, rows) => {
+	const at = named.indexOf(ENVIRONMENT_SEPARATOR);
+	const card = (at === -1 ? named : named.slice(0, at)).toLowerCase();
+	const environment = at === -1 ? NATIVE : named.slice(at + 2);
+	const owning = rows.filter((row) => row.card?.toLowerCase() === card);
+	const cardId = owning[0]?.card;
+	if (cardId === void 0) return;
+	const id = environment === NATIVE ? cardId : `${cardId}${ENVIRONMENT_SEPARATOR}${environment}`;
+	return {
+		id,
+		row: owning.find((row) => row.hostId === id) ?? (environment === NATIVE ? owning.find((row) => row.hostId === void 0) : void 0)
+	};
+};
+var NEEDED = [
+	["stacks", "read or drive Docker compose stacks"],
+	["programs", "receive what this sandbox sends"],
+	["stacks-managed", "take a stack this sandbox manages"]
+];
+var deviceCan = (row, feature) => {
+	const features = row?.facts?.features;
+	return features === void 0 ? void 0 : features.includes(feature);
+};
+var deviceProblems = (named, resolved) => {
+	if (resolved === void 0) return [`"${named}" is not a computer paired with this sandbox: pair it on Devices, or name another in the stacks manifest.`];
+	return NEEDED.filter(([feature]) => deviceCan(resolved.row, feature) === false).map(([, to]) => `The agent on "${resolved.id}" is too old to ${to}: update it there (\`intentic-machine upgrade\`, or Update on its Devices card).`);
+};
+var deviceOnline = (resolved) => resolved.row?.online !== false;
+//#endregion
 //#region src/server/native-overview.ts
 var ServiceSchema = looseObject({
 	service: string(),
@@ -22277,6 +22318,7 @@ var deviceResources = (device, stacks) => stacks.filter((stack) => !stack.sandbo
 		status: stackStatus(stack),
 		server: device,
 		...image === void 0 ? {} : { image },
+		...stack.workingDir === void 0 ? {} : { folder: stack.workingDir },
 		updateAvailable: false,
 		services: stack.services.map((service) => ({
 			name: service.service,
@@ -22286,6 +22328,10 @@ var deviceResources = (device, stacks) => stacks.filter((stack) => !stack.sandbo
 		url: ""
 	};
 });
+var sandboxesOf = (device, rows) => resolveDevice(device, rows)?.row?.sandboxes?.map((box) => ({
+	name: box.name ?? box.slug,
+	running: box.running
+}));
 var deviceServer = (device, reachable) => ({
 	id: device,
 	name: device,
@@ -22366,11 +22412,18 @@ var deviceBoard = (deps) => {
 		const repoDirs = await deps.repoDirs();
 		const operations = [...deps.operations.list(connection)];
 		const remembered = await deps.memory.memory(connection);
+		const sandboxesRead = (deps.daemon.sandboxes?.(device) ?? Promise.resolve(void 0)).catch((error) => {
+			deps.log(`could not list the sandboxes on "${device}": ${errorMessage(error)}`);
+		});
 		const common = {
 			source: "device",
 			komodoUrl: "",
 			operations,
 			...seenAt === void 0 ? {} : { seenAt }
+		};
+		const withSandboxes = async () => {
+			const sandboxes = await sandboxesRead;
+			return sandboxes === void 0 ? {} : { sandboxes };
 		};
 		let listed;
 		try {
@@ -22380,6 +22433,7 @@ var deviceBoard = (deps) => {
 			deps.log(`device board unreachable for "${device}": ${reason}`);
 			return {
 				...common,
+				...await withSandboxes(),
 				reachable: false,
 				unreachableReason: reason,
 				repos: await repoLinks(deps.scan, repoDirs, [], links),
@@ -22407,6 +22461,7 @@ var deviceBoard = (deps) => {
 		} : resource);
 		return {
 			...common,
+			...await withSandboxes(),
 			deviceRoot: listed.root,
 			reachable: true,
 			repos: await repoLinks(deps.scan, repoDirs, shown.map((resource) => resource.name), links),
@@ -22548,7 +22603,8 @@ var daemonDevices = (api) => {
 		stacks: (device) => call(base(device), DeviceStacksSchema, READ_DEADLINE_MS$1),
 		op: async (device, stack, op) => (await call(`${base(device)}/${segment$1(stack)}/ops/${op}`, OpAnswerSchema$1, OP_DEADLINE_MS$1, {})).output,
 		logs: async (device, stack, tail) => (await call(`${base(device)}/${segment$1(stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS$1)).text,
-		deploy: (device, stack, repo) => call(`${base(device)}/${segment$1(stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS$1, { repo })
+		deploy: (device, stack, repo) => call(`${base(device)}/${segment$1(stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS$1, { repo }),
+		sandboxes: async (device) => sandboxesOf(device, (await call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS$1)).devices)
 	};
 };
 //#endregion
@@ -23264,37 +23320,6 @@ var deploysStore = (file) => ({
 		return changed;
 	}
 });
-//#endregion
-//#region src/server/engine/devices.ts
-var ENVIRONMENT_SEPARATOR = "::";
-var NATIVE = "native";
-var resolveDevice = (named, rows) => {
-	const at = named.indexOf(ENVIRONMENT_SEPARATOR);
-	const card = (at === -1 ? named : named.slice(0, at)).toLowerCase();
-	const environment = at === -1 ? NATIVE : named.slice(at + 2);
-	const owning = rows.filter((row) => row.card?.toLowerCase() === card);
-	const cardId = owning[0]?.card;
-	if (cardId === void 0) return;
-	const id = environment === NATIVE ? cardId : `${cardId}${ENVIRONMENT_SEPARATOR}${environment}`;
-	return {
-		id,
-		row: owning.find((row) => row.hostId === id) ?? (environment === NATIVE ? owning.find((row) => row.hostId === void 0) : void 0)
-	};
-};
-var NEEDED = [
-	["stacks", "read or drive Docker compose stacks"],
-	["programs", "receive what this sandbox sends"],
-	["stacks-managed", "take a stack this sandbox manages"]
-];
-var deviceCan = (row, feature) => {
-	const features = row?.facts?.features;
-	return features === void 0 ? void 0 : features.includes(feature);
-};
-var deviceProblems = (named, resolved) => {
-	if (resolved === void 0) return [`"${named}" is not a computer paired with this sandbox: pair it on Devices, or name another in the stacks manifest.`];
-	return NEEDED.filter(([feature]) => deviceCan(resolved.row, feature) === false).map(([, to]) => `The agent on "${resolved.id}" is too old to ${to}: update it there (\`intentic-machine upgrade\`, or Update on its Devices card).`);
-};
-var deviceOnline = (resolved) => resolved.row?.online !== false;
 //#endregion
 //#region src/server/engine/run.ts
 var ERROR_MAX = 4e3;

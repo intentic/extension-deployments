@@ -9,19 +9,18 @@ import {
     DeployHostStackResponseSchema,
     type DeployLogsResponse,
     DeployLogsResponseSchema,
-    type DeployOverviewResponse,
-    DeployOverviewResponseSchema,
     type DeployResource,
 } from "./contract";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed, type Ref } from "vue";
 import { host } from "./host";
+import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
 
 // One connection's board, a Komodo's or a computer's, via the extension's own routes (`komodo/…` or `device/…`): the
 // browser never holds the Komodo API key or reaches a computer itself, which is why these routes exist. Read through `api.sandbox.query`, so the view draws its wait,
 // its answer and its failure with the kit's <Await> rather than from raw flags. Polls faster than the rail's own badge,
-// for someone actually watching a deploy land.
-const POLL_MS = 10_000;
+// for someone actually watching a deploy land, under the key the badge reads too (overviewQuery.ts).
+
 // An open log tail follows the container, like a terminal; a closed one is not read at all.
 const LOG_POLL_MS = 5_000;
 
@@ -34,13 +33,12 @@ const post = (payload: Record<string, unknown>): RequestInit => ({
 export function useDeploymentBoard(capability: Ref<string>) {
     const api = host();
     const queryClient = useQueryClient();
-    const queryKey = computed(() => api.sandbox.key(`komodo-overview`, capability.value));
+    const queryKey = computed(() => overviewQuery(capability.value).queryKey);
 
     const { query, loaded } = api.sandbox.query({
         queryKey,
-        queryFn: async (): Promise<DeployOverviewResponse> =>
-            DeployOverviewResponseSchema.parse(await api.backend.json(`${connectionRoutes(capability.value)}/overview`)),
-        refetchInterval: POLL_MS,
+        queryFn: () => overviewQuery(capability.value).queryFn(),
+        refetchInterval: OVERVIEW_POLL_MS,
     });
     const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey: queryKey.value });
 
@@ -60,23 +58,6 @@ export function useDeploymentBoard(capability: Ref<string>) {
         onSuccess: invalidate,
     });
 
-    // Starts an isolated agent seeded with the resource and its logs; resolves to the conversation/card id.
-    const fix = useMutation({
-        mutationFn: async ({ resource, pick }: { resource: DeployResource; pick?: AgentRunChoice | undefined }): Promise<DeployFixResponse> =>
-            DeployFixResponseSchema.parse(
-                await api.backend.json(
-                    `${connectionRoutes(capability.value)}/fix`,
-                    post({
-                        kind: resource.kind,
-                        id: resource.id,
-                        // The knobs ride with the pair: the daemon fills a pinned entry's in only for a run that
-                        // named no model, so a pick without them drops to the provider's own defaults.
-                        ...(pick === undefined ? {} : { pick: runPickOf(pick) }),
-                    }),
-                ),
-            ),
-    });
-
     // Points a stack at a folder on a server's disk (created, or redeployed when it is already that folder's stack) and deploys it.
     const hostStack = useMutation({
         mutationFn: async (input: { server: string; folder: string; name?: string | undefined }): Promise<DeployHostStackResponse> =>
@@ -91,20 +72,8 @@ export function useDeploymentBoard(capability: Ref<string>) {
         onSuccess: invalidate,
     });
 
-    // Device boards: an agent turn that fills a stack's `.env` from stored secrets; resolves to its conversation id.
-    const environment = useMutation({
-        mutationFn: async (input: { stack: string; repo?: string | undefined; pick?: AgentRunChoice | undefined }): Promise<DeployFixResponse> =>
-            DeployFixResponseSchema.parse(
-                await api.backend.json(
-                    `${connectionRoutes(capability.value)}/environment`,
-                    post({ stack: input.stack, ...(input.repo === undefined ? {} : { repo: input.repo }), ...(input.pick === undefined ? {} : { pick: runPickOf(input.pick) }) }),
-                ),
-            ),
-    });
-
     return {
         deploy,
-        environment,
         // What the view has of the board, for <Await :of>: waiting (including while the sandbox wakes), ready, or failed.
         loaded,
         // The last answer, for what sits outside the awaited region (the title row's link, the strips).
@@ -112,10 +81,40 @@ export function useDeploymentBoard(capability: Ref<string>) {
         refetch: query.refetch,
         act,
         link,
-        fix,
         hostStack,
     };
 }
+
+// The two presses that start an agent, as plain calls rather than the view's mutations: the view hands them to
+// `chat.launchAgent`, which opens the agents board at the press and so unmounts the view while they are still asking,
+// and each names its connection as it was at the press, never as the route reads once the reader is on the board.
+
+// Starts an isolated agent seeded with the resource and its logs; resolves to the conversation/card id.
+export const startFix = async (capability: string, { resource, pick }: { resource: DeployResource; pick?: AgentRunChoice | undefined }): Promise<DeployFixResponse> =>
+    DeployFixResponseSchema.parse(
+        await host().backend.json(
+            `${connectionRoutes(capability)}/fix`,
+            post({
+                kind: resource.kind,
+                id: resource.id,
+                // The knobs ride with the pair: the daemon fills a pinned entry's in only for a run that
+                // named no model, so a pick without them drops to the provider's own defaults.
+                ...(pick === undefined ? {} : { pick: runPickOf(pick) }),
+            }),
+        ),
+    );
+
+// Device boards: an agent turn that fills a stack's `.env` from stored secrets; resolves to its conversation id.
+export const startEnvironment = async (
+    capability: string,
+    input: { stack: string; repo?: string | undefined; pick?: AgentRunChoice | undefined },
+): Promise<DeployFixResponse> =>
+    DeployFixResponseSchema.parse(
+        await host().backend.json(
+            `${connectionRoutes(capability)}/environment`,
+            post({ stack: input.stack, ...(input.repo === undefined ? {} : { repo: input.repo }), ...(input.pick === undefined ? {} : { pick: runPickOf(input.pick) }) }),
+        ),
+    );
 
 // One resource's log tail, read only while its row is open and followed while it stays open.
 export function useResourceLogs(capability: () => string, resource: () => DeployResource, open: () => boolean) {

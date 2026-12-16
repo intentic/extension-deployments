@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { errorMessage } from "@intentic/base/errors";
 import {
     type DeployAction,
     type DeployOperation,
@@ -32,7 +31,7 @@ import {
     ui,
     useRailMemory,
 } from "@intentic/extension-ui";
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { deployBadge, markDeploymentsSeen } from "./attention";
 import { incidents, topTier } from "./incidents";
 import DeployDialog from "./DeployDialog.vue";
@@ -42,11 +41,13 @@ import DeviceRepoRow from "./DeviceRepoRow.vue";
 import HostStackDialog from "./HostStackDialog.vue";
 import IncidentRow from "./IncidentRow.vue";
 import KomodoLink from "./KomodoLink.vue";
+import { environmentCard, fixCard, launchAgent } from "./launchAgent";
+import { isPressing, press, pressFailure } from "./presses";
 import RepoLinkRow from "./RepoLinkRow.vue";
 import ResourceRow from "./ResourceRow.vue";
 import { sandboxNote } from "./sandboxNote";
 import ServerMeta from "./ServerMeta.vue";
-import { useDeploymentBoard } from "./useDeploymentBoard";
+import { startEnvironment, startFix, useDeploymentBoard } from "./useDeploymentBoard";
 import { useEnvironments } from "./useEnvironments";
 
 // Is what's running healthy, and what changed: a different question from Live status's drift-against-declared-state;
@@ -95,7 +96,7 @@ const connectionOptions = computed<PickerOption[]>(() =>
         };
     }),
 );
-const { loaded, board, act, link, fix, hostStack, deploy, environment, refetch } = useDeploymentBoard(capability);
+const { loaded, board, act, link, hostStack, deploy, refetch } = useDeploymentBoard(capability);
 
 // A computer the owner paired rather than a Komodo: no Komodo pages to link to, no host-folder stacks, and its repo rows
 // deploy instead of linking.
@@ -322,20 +323,13 @@ const strips = computed<NoticeModel[]>(() => {
     return notices;
 });
 
-// Row currently mid-action; its buttons disable without freezing the rest of the board.
-const busyId = ref<string | undefined>(undefined);
-
-// Failures keyed by what failed (resource id, repo dir, incident id) so each shows at the row that caused it, not as a
-// page-wide banner. Komodo's own refusal reaches the operator via the daemon's BAD_GATEWAY passthrough.
-const failures = ref(new Map<string, string>());
-const clearFailure = (key: string): void => {
-    const next = new Map(failures.value);
-    next.delete(key);
-    failures.value = next;
-};
-const recordFailure = (key: string, cause: unknown): void => {
-    failures.value = new Map(failures.value).set(key, errorMessage(cause));
-};
+// Rows mid-press and the refusals they met, held by presses.ts rather than here and keyed by this connection and what
+// was pressed (resource id, repo, incident id, environment): a press outlives the view (the reader leaves while Komodo
+// or the engine is still answering), and coming back finds its row still busy, not offering the press again, and its
+// refusal still said at the row, not as a page-wide banner. Komodo's own refusal reaches the operator via the daemon's
+// BAD_GATEWAY passthrough. Each row's buttons disable without freezing the rest of the board.
+const busyOn = (target: string): boolean => isPressing(capability.value, target);
+const failureOf = (target: string): string | undefined => pressFailure(capability.value, target);
 
 // What this board started on a computer, newest first per stack and per repo: the row that asked shows how it ended,
 // since the press itself only says it started (an action there can outlast any request).
@@ -345,41 +339,21 @@ const operationFailure = (stack: string): string | undefined => {
     const latest = latestFor((operation) => operation.stack === stack);
     return latest?.error === undefined ? undefined : `${latest.action === `deploy` ? `The deploy` : `The ${latest.action}`} failed: ${latest.error}`;
 };
-const rowError = (resource: DeployResource): string | undefined => failures.value.get(resource.id) ?? (isDevice.value ? operationFailure(resource.name) : undefined);
+const rowError = (resource: DeployResource): string | undefined => failureOf(resource.id) ?? (isDevice.value ? operationFailure(resource.name) : undefined);
 
-const runAction = async (resource: DeployResource, action: DeployAction): Promise<void> => {
-    busyId.value = resource.id;
-    clearFailure(resource.id);
-    try {
-        await act.mutateAsync({ resource, action });
-    } catch (cause) {
-        recordFailure(resource.id, cause);
-    } finally {
-        busyId.value = undefined;
-    }
-};
+const runAction = (resource: DeployResource, action: DeployAction): Promise<boolean> =>
+    press(capability.value, { busy: resource.id, failure: resource.id }, () => act.mutateAsync({ resource, action }));
 
-// The board was left while a fix was starting: its answer then starts the agent without pulling the reader back here.
-let left = false;
-onBeforeUnmount(() => {
-    left = true;
-});
-
-// `key` is where the failure lands: the row if the press came from the board, the incident if from the group above it.
-const askAgent = async (resource: DeployResource, key: string, pick?: AgentRunChoice | undefined): Promise<void> => {
-    busyId.value = resource.id;
-    clearFailure(key);
-    try {
-        const { conversationId } = await fix.mutateAsync({ resource, pick });
-        // The conversation id is the fleet card id, so this lands the board on the card that just started.
-        if (!left) {
-            api.navigate(`/agents?focus=${encodeURIComponent(conversationId)}`);
-        }
-    } catch (cause) {
-        recordFailure(key, cause);
-    } finally {
-        busyId.value = undefined;
-    }
+// The press opens the agents board at once (`chat.launchAgent`): a card stands in for the agent while the backend reads
+// the resource's logs and the sandbox starts the turn, the agent's own card takes over when it answers, and a refusal is
+// said on that card, or as a toast once the reader has left the board. The row stays busy meanwhile for a reader who
+// comes back, so a second press cannot start a second agent, and the refusal is kept at `key` as well, for a reader back
+// here before it answered: the row if the press came from the board, the incident if from the group above it.
+const askAgent = (resource: DeployResource, key: string, pick?: AgentRunChoice | undefined): Promise<boolean> => {
+    const connection = capability.value;
+    return press(connection, { busy: resource.id, failure: key }, () =>
+        launchAgent(api, fixCard(connection, resource), () => startFix(connection, { resource, pick })),
+    );
 };
 
 // Resolves the alert's named resource, when it's on the board, for the incident's fix button. Every stack the computer
@@ -396,17 +370,9 @@ const canGrant = computed(() => {
     const role = api.sandbox.role();
     return role === `owner` || role === `maintainer`;
 });
-const pressEnvironment = async (environment: DeployEnvironmentWire, press: () => Promise<unknown>): Promise<void> => {
+const pressEnvironment = (environment: DeployEnvironmentWire, work: () => Promise<unknown>): Promise<boolean> => {
     const key = environmentKey(environment);
-    busyId.value = key;
-    clearFailure(key);
-    try {
-        await press();
-    } catch (cause) {
-        recordFailure(key, cause);
-    } finally {
-        busyId.value = undefined;
-    }
+    return press(capability.value, { busy: key, failure: key }, work);
 };
 const deployEnvironment = (environment: DeployEnvironmentWire) => pressEnvironment(environment, () => environments.deploy.mutateAsync(environment));
 const rollbackEnvironment = (environment: DeployEnvironmentWire, to: string | undefined) =>
@@ -427,37 +393,19 @@ const deployOpen = computed<boolean>({
     },
 });
 const runDeploy = (input: { repo: string; stack: string }) => deploy.mutateAsync(input);
-// A turn on a stack's environment lands the board on its card, as a fix does.
-const setUpEnvironment = async (input: { stack: string; repo?: string | undefined }): Promise<void> => {
-    const { conversationId } = await environment.mutateAsync(input);
-    if (!left) {
-        api.navigate(`/agents?focus=${encodeURIComponent(conversationId)}`);
-    }
+// A turn on a stack's environment opens the agents board at the press, as a fix does. From the deploy dialog as well as
+// a stack's row; the dialog goes with the view as the board opens, and a refusal is the board's card's to say.
+const setUpEnvironment = (input: { stack: string; repo?: string | undefined }): Promise<unknown> => {
+    const connection = capability.value;
+    return launchAgent(api, environmentCard(connection, input.stack), () => startEnvironment(connection, input));
 };
-const environmentFor = async (resource: DeployResource): Promise<void> => {
-    busyId.value = resource.id;
-    clearFailure(resource.id);
-    try {
-        await setUpEnvironment({ stack: resource.name });
-    } catch (cause) {
-        recordFailure(resource.id, cause);
-    } finally {
-        busyId.value = undefined;
-    }
-};
+const environmentFor = (resource: DeployResource): Promise<boolean> =>
+    press(capability.value, { busy: resource.id, failure: resource.id }, () => setUpEnvironment({ stack: resource.name }));
 
-const linking = ref<string | undefined>(undefined);
-const setLink = async (repo: string, stack: string): Promise<void> => {
-    linking.value = repo;
-    clearFailure(repo);
-    try {
-        await link.mutateAsync({ repo, stack });
-    } catch (cause) {
-        recordFailure(repo, cause);
-    } finally {
-        linking.value = undefined;
-    }
-};
+// A repository's link to a stack, busy and refused at its row.
+const repoKey = (repo: string): string => `repo:${repo}`;
+const setLink = (repo: string, stack: string): Promise<boolean> =>
+    press(capability.value, { busy: repoKey(repo), failure: repoKey(repo) }, () => link.mutateAsync({ repo, stack }));
 </script>
 
 <template>
@@ -512,7 +460,7 @@ const setLink = async (repo: string, stack: string): Promise<void> => {
                             :key="incident.alert.id"
                             :incident="incident"
                             :resource="resourceFor(incident.alert.resource)"
-                            :failure="failures.get(incident.alert.id)"
+                            :failure="failureOf(incident.alert.id)"
                             :tier="fixTier"
                             @fix="(resource, pick) => askAgent(resource, incident.alert.id, pick)"
                         />
@@ -533,8 +481,8 @@ const setLink = async (repo: string, stack: string): Promise<void> => {
                             :key="environmentKey(environment)"
                             :environment="environment"
                             :siblings="promotionTargets(environment, allEnvironments)"
-                            :busy="busyId === environmentKey(environment)"
-                            :error="failures.get(environmentKey(environment))"
+                            :busy="busyOn(environmentKey(environment))"
+                            :error="failureOf(environmentKey(environment))"
                             :can-grant="canGrant"
                             :focused="focusedKey === environmentKey(environment)"
                             @deploy="deployEnvironment"
@@ -562,7 +510,7 @@ const setLink = async (repo: string, stack: string): Promise<void> => {
                             :key="resource.id"
                             :capability="capability"
                             :resource="resource"
-                            :busy="busyId === resource.id"
+                            :busy="busyOn(resource.id)"
                             :error="rowError(resource)"
                             :device="isDevice"
                             @act="runAction"
@@ -600,7 +548,7 @@ const setLink = async (repo: string, stack: string): Promise<void> => {
                             :link="repoLink"
                             :operation="latestFor((operation) => operation.repo === repoLink.repo)"
                             :busy="deploy.isPending.value && deploying?.repo === repoLink.repo"
-                            :error="failures.get(repoLink.repo)"
+                            :error="failureOf(repoKey(repoLink.repo))"
                             @deploy="(chosen) => (deploying = chosen)"
                         />
                     </RowGroup>
@@ -610,8 +558,8 @@ const setLink = async (repo: string, stack: string): Promise<void> => {
                             :key="repoLink.repo"
                             :link="repoLink"
                             :stacks="stackNames"
-                            :busy="linking === repoLink.repo"
-                            :error="failures.get(repoLink.repo)"
+                            :busy="busyOn(repoKey(repoLink.repo))"
+                            :error="failureOf(repoKey(repoLink.repo))"
                             @link="setLink"
                         />
                     </RowGroup>

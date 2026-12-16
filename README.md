@@ -107,6 +107,10 @@ your repositories declare in `.intentic/stacks.json`.
 - [src/server/tools.ts](src/server/tools.ts): the agent's `deployments` tools.
 - [src/DeployDialog.vue](src/DeployDialog.vue) and [src/DeviceRepoRow.vue](src/DeviceRepoRow.vue): deploying a repo to a computer.
 - [src/useDeploymentBoard.ts](src/useDeploymentBoard.ts), the board's data: what is running, where, and how it is doing.
+  [src/overviewQuery.ts](src/overviewQuery.ts) is the one cache key the view and the rail badge both read a board by.
+- [src/presses.ts](src/presses.ts): the board's presses, kept outside the view so a row stays busy, and its refusal
+  stays said, after the reader leaves and comes back. "Fix with agent" and "Set up its .env with the agent" open the
+  agents board at the press through `chat.launchAgent` ([src/launchAgent.ts](src/launchAgent.ts)).
 - [src/incidents.ts](src/incidents.ts): what counts as an incident rather than as noise.
 - [src/stateVisual.ts](src/stateVisual.ts): one mapping from a state to how it reads, so nothing invents its own colour.
 - [src/RepoLinkRow.vue](src/RepoLinkRow.vue): the join from a deployment back to a repo.
