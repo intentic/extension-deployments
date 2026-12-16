@@ -66,10 +66,19 @@ export interface KomodoDeploymentInfo {
     readonly server_name?: string | null;
 }
 
-export interface KomodoStackService {
+interface KomodoContainer {
+    readonly state?: string | null;
+    readonly status?: string | null;
+    readonly health?: string | null;
+}
+
+export interface KomodoStackService extends KomodoContainer {
     readonly service?: string | null;
     readonly image?: string | null;
     readonly update_available?: boolean | null;
+    readonly container?: KomodoContainer | string | null;
+    readonly container_state?: string | null;
+    readonly container_status?: string | null;
 }
 
 export interface KomodoStackInfo {
@@ -95,6 +104,7 @@ export interface KomodoAlert {
     readonly _id?: { readonly $oid?: string } | string;
     readonly ts?: number;
     readonly resolved?: boolean;
+    readonly resolved_ts?: number | null;
     readonly level?: string;
     readonly target?: { readonly type?: string; readonly id?: string };
     readonly data?: { readonly type?: string; readonly data?: Record<string, unknown> };

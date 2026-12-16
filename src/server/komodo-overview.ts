@@ -1,4 +1,4 @@
-import type { DeployAlert, DeployResource, DeployServer, DeployState } from "../contract.js";
+import type { DeployAlert, DeployResource, DeployServer, DeployService, DeployServiceState, DeployState } from "../contract.js";
 import type { KomodoAlert, KomodoDeploymentInfo, KomodoListItem, KomodoServerInfo, KomodoStackInfo, KomodoStackService } from "./komodo-client.js";
 
 // Komodo's vocabulary translated to the view's, as pure functions over already-fetched data, testable without a Komodo.
@@ -32,11 +32,43 @@ export const deployState = (state: string | null | undefined): DeployState => (s
 const optional = <K extends string, V>(key: K, value: V | null | undefined): Partial<Record<K, V>> =>
     value === null || value === undefined ? {} : ({ [key]: value } as Record<K, V>);
 
-const service = (raw: KomodoStackService): { name: string; image: string; updateAvailable: boolean } => ({
-    name: raw.service ?? "",
-    image: raw.image ?? "",
-    updateAvailable: raw.update_available === true,
-});
+// ListStacks can give only image and update information. Never invent individual states from the stack's summary.
+const serviceState = (state: string, health: string | null | undefined, running: boolean): DeployServiceState => {
+    switch (state.toLowerCase()) {
+        case "running":
+            return health === "unhealthy" ? "failing" : health === "starting" ? "starting" : "up";
+        case "unhealthy":
+        case "dead":
+        case "restarting":
+            return "failing";
+        case "created":
+        case "starting":
+        case "deploying":
+            return "starting";
+        case "paused":
+            return "down";
+        case "exited":
+        case "stopped":
+        case "down":
+        case "not_deployed":
+            return running ? "down" : "stopped";
+        default:
+            return "unknown";
+    }
+};
+
+const service = (raw: KomodoStackService, running: boolean): DeployService => {
+    const container = typeof raw.container === "object" ? raw.container : undefined;
+    const state = container?.state ?? raw.container_state ?? raw.state;
+    const status = container?.status ?? raw.container_status ?? raw.status;
+    return {
+        name: raw.service ?? "",
+        image: raw.image ?? "",
+        updateAvailable: raw.update_available === true,
+        ...(typeof state === "string" ? { state: serviceState(state, container?.health ?? raw.health, running) } : {}),
+        ...(typeof status === "string" ? { status } : {}),
+    };
+};
 
 export const deploymentResource = (baseUrl: string, item: KomodoListItem<KomodoDeploymentInfo>): DeployResource => ({
     kind: "deployment",
@@ -52,12 +84,13 @@ export const deploymentResource = (baseUrl: string, item: KomodoListItem<KomodoD
 });
 
 export const stackResource = (baseUrl: string, item: KomodoListItem<KomodoStackInfo>): DeployResource => {
-    const services = (item.info.services ?? []).map(service);
+    const state = deployState(item.info.state);
+    const services = (item.info.services ?? []).map((raw) => service(raw, state === "running" || state === "unhealthy"));
     return {
         kind: "stack",
         id: item.id,
         name: item.name,
-        state: deployState(item.info.state),
+        state,
         ...optional("status", item.info.status),
         ...optional("server", item.info.server_name),
         updateAvailable: services.some((entry) => entry.updateAvailable),
@@ -126,6 +159,7 @@ export const deployAlert = (raw: KomodoAlert, index: number): DeployAlert => {
         type: raw.data?.type ?? "Unknown",
         level: LEVEL[raw.level ?? ""] ?? "warning",
         resolved: raw.resolved === true,
+        ...optional("resolvedAt", raw.resolved_ts),
         ts: raw.ts ?? 0,
         ...(resource !== undefined ? { resource } : {}),
         ...(server !== undefined ? { server } : {}),

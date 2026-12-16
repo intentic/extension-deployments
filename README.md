@@ -11,9 +11,12 @@ your repositories declare in `.intentic/stacks.json`.
 
 ## Responsibilities
 
-- Show the estate: servers, stacks, deployments, and the state each is in.
+- Show the estate down to each service, with its container, ports, restart policy and times where the computer
+  reports them. Read memory and disk usage on a computer, and the service states a Komodo supplies.
+- Inspect one stack on a computer. Read its running services' resource use, the compose files and the names set in
+  their `.env`, browse a service's files and see which ones the container changed against its image.
 - Join a running thing back to the repository it was built from.
-- Notice incidents and carry them to the rail as a badge.
+- Notice incidents, keep their opening and recovery times and carry them to the rail as a badge.
 - Act on what is running: deploy, restart, start, stop, pull-and-deploy, and start an agent to fix a broken one. That
   agent runs as the **Deployment fixes** job the manifest declares (`contributes.modelRoles`, `deployment-fix`,
   suggested High), which the owner puts on a model setup in Sandbox ▸ Agent ▸ Models; the sandbox's own table held it
@@ -25,9 +28,9 @@ your repositories declare in `.intentic/stacks.json`.
   name (default `intentic-<slug>`), then deployed. Running the same folder again redeploys its stack; a name another
   stack already uses (git-backed, defined in Komodo, or another folder's) is refused rather than repointed.
 - Read and drive the compose stacks on a paired computer (a device card) through the daemon's device-stack routes, each
-  row naming the folder its compose project runs from (a repository's own dev stack reads apart from a deploy). The
-  computer's Intentic sandboxes are never rows (Devices drives them), but its board names them under "Sandboxes", read
-  from the daemon's device list, with the way to Devices. A workspace
+  naming the folder its compose project runs from (a repository's own dev stack reads apart from a deploy). The
+  computer's Intentic sandboxes are never stacks on it (Devices drives them), but its frame counts them, named on
+  hover, read from the daemon's device list, with the way to Devices. A workspace
   repository deploys there too: its committed HEAD is packed in the sandbox, carried over the device link and
   started with `docker compose up -d --build`. A `.env` beside the stack on the computer is never sent or overwritten;
   "Set up its .env with the agent" starts a turn that fills it from stored secrets, through the secret gates a turn has.
@@ -42,6 +45,8 @@ your repositories declare in `.intentic/stacks.json`.
   under way, the last outcome and its error, its triggers in words, secrets not granted yet (the owner grants, and
   revokes, them here), secrets changed since it deployed, and what stops it deploying; Deploy, Roll back, Promote and
   its history.
+- Follow deploys across the workspace, who asked for each and how far each stage is behind its predecessor, from the
+  repository's HEAD through the stacks that follow one another.
 - Supply the `deploys` listener events (`contributes.listener`): `deploy_succeeded`, `deploy_failed`,
   `deploy_rolled_back`, `deploy_refused`, `stack_unhealthy`, `stack_recovered`, `secrets_changed`, `host_low_disk` and
   `host_low_memory`, dispatched from the backend, so the owner's automations hear deploys as they hear CI.
@@ -65,12 +70,13 @@ your repositories declare in `.intentic/stacks.json`.
   newer daemon's fields never drop a read; and how a refusal reads: a bare 404 is a sandbox from before managed deploys.
 - [src/server/engine/](src/server/engine/): the deploys engine.
   [manifest.ts](src/server/engine/manifest.ts) the stacks manifest's schema and the `{{deploy:…}}` facts filled here;
-  [git.ts](src/server/engine/git.ts) manifests off a commit, HEAD, a missing commit fetched, ancestry;
-  [records.ts](src/server/engine/records.ts) the durable records; [engine.ts](src/server/engine/engine.ts) and
+  [git.ts](src/server/engine/git.ts) manifests off a commit, HEAD, a missing commit fetched, ancestry and commit counts;
+  [records.ts](src/server/engine/records.ts) the durable records and activity across stacks; [engine.ts](src/server/engine/engine.ts) and
   [lanes.ts](src/server/engine/lanes.ts) the queue, the lanes, rollback, promotion and restart recovery;
   [run.ts](src/server/engine/run.ts) one attempt (device, grant, owner, then `deploy-managed`);
   [daemon.ts](src/server/engine/daemon.ts) the client for the primitives and how `deploy-managed`'s status reads;
-  [environments.ts](src/server/engine/environments.ts) the board's read; [watch.ts](src/server/engine/watch.ts) the
+  [environments.ts](src/server/engine/environments.ts) the board's read and [pipelines.ts](src/server/engine/pipelines.ts)
+  those same environments in promotion order; [watch.ts](src/server/engine/watch.ts) the
   minute's pass over [triggers.ts](src/server/engine/triggers.ts), [ci-feed.ts](src/server/engine/ci-feed.ts),
   [registry.ts](src/server/engine/registry.ts), [monitor.ts](src/server/engine/monitor.ts),
   [rotation.ts](src/server/engine/rotation.ts) and [forge.ts](src/server/engine/forge.ts);
@@ -79,9 +85,8 @@ your repositories declare in `.intentic/stacks.json`.
   suites run it against.
 - [src/environments.ts](src/environments.ts): managed environments in the board's words, pure and tested: triggers in
   words, a record's origin and end, the row's state, and how a computer's board gives way to the environments on it.
-- [src/useEnvironments.ts](src/useEnvironments.ts) and [src/EnvironmentRow.vue](src/EnvironmentRow.vue): the board's
-  Environments group, its presses (to the backend; a grant or revoke to the daemon as the person) and one stack's
-  history.
+- [src/useEnvironments.ts](src/useEnvironments.ts): the managed environments' read, their presses (to the backend; a
+  grant or revoke to the daemon as the person) and one stack's history.
 - [src/server/server.ts](src/server/server.ts): the backend half (`activateServer`), built to `dist/server.js`
   (`pnpm build`) and run by the daemon's backend host. Reads the Komodo credential through the daemon's
   connection route, starts fix turns through `POST /agent` and runs the deploys engine: every daemon route it calls is
@@ -93,27 +98,43 @@ your repositories declare in `.intentic/stacks.json`.
   stack it writes and the create-or-update-then-deploy order; [src/HostStackDialog.vue](src/HostStackDialog.vue) asks for it.
 - [src/server/komodo-overview.ts](src/server/komodo-overview.ts): Komodo's vocabulary → the view's, pure and tested.
 - [src/server/komodo-repos.ts](src/server/komodo-repos.ts): which workspace repo belongs to which stack.
-- [src/server/komodo-store.ts](src/server/komodo-store.ts): seen-timestamps and repo→stack links for both kinds of board,
+- [src/server/agent-turn.ts](src/server/agent-turn.ts) starts both boards' turns. A fix starts with the log lines the
+  reader picked, fenced, with the usual log tail after the brief.
+- [src/server/komodo-store.ts](src/server/komodo-store.ts): seen-timestamps, recent agent turns and repo→stack links for both kinds of board,
   keyed by connection, in the extension's own state directory (`api.stateDir`); a file still in the legacy bare-name
   folder (`.intentic/local/runtime/extensions/deployments/`) is read until the first write lands in the new place
   ([src/server/state-file.ts](src/server/state-file.ts)).
 - [src/server/device-board.ts](src/server/device-board.ts): the device board's backend, answering in the Komodo board's
   shapes; [src/server/device-daemon.ts](src/server/device-daemon.ts) is its client for the daemon's
-  `/system/devices/{id}/stacks…` routes.
+  `/system/devices/{id}/stacks…` and `host-stats` routes, including the five reads inside a stack.
 - [src/server/native-overview.ts](src/server/native-overview.ts): compose stacks → the board's rows, and the alert log a
   computer doesn't keep, built from the state moves the backend sees; pure and tested. Its memory is
   [src/server/native-store.ts](src/server/native-store.ts) (`native.json` beside `komodo.json`).
 - [src/server/device-operations.ts](src/server/device-operations.ts): what a device board started and how it ended.
 - [src/server/tools.ts](src/server/tools.ts): the agent's `deployments` tools.
-- [src/DeployDialog.vue](src/DeployDialog.vue) and [src/DeviceRepoRow.vue](src/DeviceRepoRow.vue): deploying a repo to a computer.
+- [src/DeploymentsView.vue](src/DeploymentsView.vue): the view, composed. [src/estate.ts](src/estate.ts) is its
+  arithmetic, pure and tested: every computer as a frame of stacks, an environment in place of the raw stack it
+  manages, a stopped sibling beside running ones read as trouble, what is wrong in words, how dense the map can afford
+  to be, and what the URL names. [src/tape.ts](src/tape.ts) is the change tape's: one lane per stack that moved, who did
+  each thing. [src/useEstate.ts](src/useEstate.ts) reads every board at once and the stack inspector's five reads.
+- [src/map/](src/map/): the map. A [MachineFrame](src/map/MachineFrame.vue) per computer holds a
+  [StackPlate](src/map/StackPlate.vue) per stack, its edge a [ServiceBar](src/map/ServiceBar.vue) cut one segment per
+  service ([serviceLook.ts](src/map/serviceLook.ts)); [EstateMap](src/map/EstateMap.vue) lays them out as frames, lines or
+  cells by how many there are; [ChangeTape](src/map/ChangeTape.vue) is what changed;
+  [PipelinesLens](src/map/PipelinesLens.vue) is the repositories' view of the same stacks, with Promote on the arrow.
+- [src/inspector/](src/inspector/): one stack, opened. [StackInspector](src/inspector/StackInspector.vue) holds its
+  step, its facts and its [services](src/inspector/ServicesTable.vue) with live figures and a shell each, over four
+  tabs: [Logs](src/inspector/LogsTab.vue) (lines picked for the agent, [logLines.ts](src/inspector/logLines.ts)),
+  [Files](src/inspector/FilesTab.vue), [Config](src/inspector/ConfigTab.vue) and [History](src/inspector/HistoryTab.vue).
+  A new thing to see inside a stack is a new tab here, never something more on the map.
+- [src/DeployDialog.vue](src/DeployDialog.vue): deploying a repo to a computer, both picked in it.
 - [src/useDeploymentBoard.ts](src/useDeploymentBoard.ts), the board's data: what is running, where, and how it is doing.
   [src/overviewQuery.ts](src/overviewQuery.ts) is the one cache key the view and the rail badge both read a board by.
-- [src/presses.ts](src/presses.ts): the board's presses, kept outside the view so a row stays busy, and its refusal
+- [src/presses.ts](src/presses.ts): the board's presses, kept outside the view so a stack stays busy, and its refusal
   stays said, after the reader leaves and comes back. "Fix with agent" and "Set up its .env with the agent" open the
   agents board at the press through `chat.launchAgent` ([src/launchAgent.ts](src/launchAgent.ts)).
 - [src/incidents.ts](src/incidents.ts): what counts as an incident rather than as noise.
 - [src/stateVisual.ts](src/stateVisual.ts): one mapping from a state to how it reads, so nothing invents its own colour.
-- [src/RepoLinkRow.vue](src/RepoLinkRow.vue): the join from a deployment back to a repo.
 - [src/extension.ts](src/extension.ts): activation, and why it is one tile however many Komodos are connected.
 
 ## How it fits
@@ -122,14 +143,28 @@ Capability-driven, not repo-driven: the same shape as `ext-pipelines`, for the s
 intent and desired-state repos would mean someone who simply connects a Komodo they already run gets nothing.
 
 **Two kinds of connection, one board.** A connection is a Komodo capability (`komodo/<id>/…` on the wire) or a paired
-computer, `device:<card id>` in the picker and `device/<card id>/…` on the wire (`connectionRoutes` in
+computer, `device:<card id>` in the view and `device/<card id>/…` on the wire (`connectionRoutes` in
 [src/contract.ts](src/contract.ts)). Both answer `DeployOverviewResponse`, with `source` saying which; the view hides
 what only a Komodo has (its links, host-folder stacks) and shows what only a computer has (deploy, `.env`).
 
-A computer keeps no alert log, so the device board makes one: the backend remembers each stack's last state and turns a
+A computer keeps no alert log, so the device board makes one. The backend remembers each stack's last state and turns a
 move into `unhealthy`, or a running stack going down, into an alert, resolved when it is back up. A stack the board
 itself stopped going down is not news. A stack that is merely down is a level, never a breakage: `docker stop` leaves
 exit codes 137 and 143 as often as 0. Intentic sandboxes' own compose projects never appear; the Devices view drives them.
+
+The board and the managed stack monitor read the same services. With siblings running, a service that exited with
+an error is failing. Even an exit of 0 leaves a service set to `always` or `unless-stopped` down and its stack
+unhealthy. A migration that finished cleanly counts as done, as does a clean exit on an older computer that cannot
+report a restart policy. The alert keeps the time the board saw the recovery (`resolvedAt`), or Komodo's own time
+when it gives one. Each overview also carries the last two hours of fix and environment conversations for that
+connection, so the reader can return to one by id.
+
+The computer's memory and disk figures come beside its stack list, with a three-second deadline of their own.
+The monitor checks all volumes and remembers only which are low. The board shows Docker's volume when available,
+else the first one measured. On an older agent the figures drop out. Opening a stack adds the inspector's reads
+under `POST /device/{device}/`. Each takes `stack`. The backend relays `stats` and `config` for the whole stack,
+`diff` for one `service`, and `files` and `file` for an absolute `path` inside that service. The daemon answers each
+through its matching GET under `/system/devices/{id}/stacks/{name}/`. A refusal reaches the inspector in its own words.
 
 Every press on a device board answers at once and runs on in the backend (`operations` in the overview), since a pull
 or a build outlasts the backend proxy's 20 second wait for headers. The agent's `deploy_to_device` waits for its
@@ -159,9 +194,9 @@ declare nothing makes no daemon call at all, and the CI feed is open only while 
 that passed while the feed was down is caught up from `/ci/runs` when it opens again; CI deploys a commit to a stack at
 most once, and never one older than what the stack runs or waits on (ancestry read with git after a fetch).
 
-**Managed environments on a computer's board.** A computer's board shows an "Environments" group of those it runs (and
-of any whose computer does not resolve, so its problem is seen somewhere), narrowed to the open project; a raw stack row
-of the same name on that computer gives way to it, and a repository with a manifest is no longer offered as a plain
+**Managed environments on a computer's frame.** A computer's frame shows the environments it runs as its stacks (and
+one of a computer that does not resolve gets a frame of its own, so its problem is seen somewhere), narrowed to the
+open project; the raw stack of the same name on that computer gives way to it, and a repository with a manifest is no longer offered as a plain
 compose deploy. A workspace whose repositories declare nothing sees no change at all.
 
 The board reads them and presses deploy HEAD, roll back and promote through its backend (`/environments`,
@@ -172,24 +207,40 @@ included, so the browser sends it as the person pressing (`permissions.sandbox`)
 names it grants, on the stack's device card. It is offered to the owner and Full access only; anyone else sees what
 waits on them. An agent asks for a grant on a card of its own (`secrets grant-stack <repo> <stack> <device> NAME...`).
 
+`GET /environments/records?since=<epoch ms>` reads every stack's records queued, started or ended since that time,
+newest change first, with an optional `limit` up to 2000. A board press leaves `trigger.by` as `person`, an agent's
+tool as `agent`. Deploys the engine starts itself leave it out, including an automatic rollback. A plain compose
+deploy keeps `by` on its operation. `GET /environments/pipelines` groups the same current successful deploys as the
+board by repository. Each stack follows the one its `after` names, or HEAD. The count behind is what
+`git rev-list --count <stage>..<before>` says locally. A missing commit leaves that count out.
+
 The agent's environment tools queue a deploy and then wait for the engine to be done with it, about nine minutes at
 most, under the host's ten-minute deadline: one that outlasts that answers that it is still running, with its record
 id, since it carries on regardless. A failed deploy the engine rolls back is settled only once the rollback after it
 has ended. A link `/ext/deployments?repo=<repo>&stack=<stack>` (what a forge's deployment points back to, built on the
-address the board was last opened at) switches the board to the computer that stack runs on and opens its row.
+address the board was last opened at) opens that stack in the inspector.
 
 The computer checks its own switches: reading and driving stacks needs "Run commands", deploying also needs "Run
 programs this sandbox sends". A refusal reaches the board in the computer's words, and a device whose agent predates
 stacks (no `stacks` feature) says to update it.
 
-**One tile, a switcher for connections.** Several Komodos share the one Deployments tile, the way Documentation
-serves every repository from one: the header's picker chooses the connection (`?connection=`, remembered per
-browser) and is absent over a single one. Two Komodos are still two production estates, so each keeps its own seen
-mark: the tile's badge adds up what every connection still owes, and looking at staging never silences production.
+**One tile, every connection at once (2026-12-16).** Every Komodo and every paired computer shares the one
+Deployments tile, and the view draws them all together: a frame per computer (a Komodo's servers each get one), so
+"what runs where" is one look rather than a picker per connection. Each connection still keeps its own seen mark: the
+tile's badge adds up what every connection owes, opening the view reads them all, and the change tape draws a dashed
+line where the oldest of those marks stood.
 
-**The repo rows narrow to the open project.** The board comes from the Komodo routes, not from
-`api.workspace.repos()`, so the "Repositories" group filters itself with `api.workspace.inProject` and wears the
-shared `ProjectChip`. Stacks, servers and incidents are the estate's and stay whole.
+**The view's addresses.** `?open=<connection>/<stack id>` opens a stack in the inspector, with `&service=` and
+`&tab=` (`files`, `config`, `history`; logs by default); `?lens=pipelines` switches to the repositories' view and
+`?window=` sets how far back the tape reaches (`1h`, `7d`, `30d`; `24h` by default). The map folds into a rail beside
+the inspector when the pane is wide enough, and gives the inspector the page when it is not. A shell opens through the
+host's `api.terminal.openDevice` (extension API 2.80), read off the host at runtime because the published SDK this
+builds against predates it; an older host says it cannot yet.
+
+**Environments narrow to the open project.** The boards come from the connections, not from
+`api.workspace.repos()`, so the view filters managed environments and the repositories Deploy offers with
+`api.workspace.inProject` and wears the shared `ProjectChip`. Raw stacks, computers and incidents are the estate's and
+stay whole.
 
 ## Conventions & gotchas
 

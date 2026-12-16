@@ -81,6 +81,22 @@ describe("resources", () => {
         expect(deploymentResource(BASE, deployment({ state: "running" })).server).toBeUndefined();
     });
 
+    test("uses reported service state and status, leaving absent container details out", () => {
+        const { services } = stackResource(BASE, stack({ state: "running", services: [
+            { service: "web", state: "running", status: "Up 2 hours" },
+            { service: "api", container: { state: "exited", status: "Exited (0)" } },
+            { service: "job", container_state: "stopped", container_status: "Stopped" },
+            { service: "db", state: "running", health: "unhealthy" },
+            { service: "new", state: "created" },
+            { service: "other", state: "future" },
+            { service: "old", state: null, status: null, container: null },
+        ] }));
+        expect(services.map(({ state }) => state)).toEqual(["up", "down", "down", "failing", "starting", "unknown", undefined]);
+        expect(services.slice(0, 3).map(({ status }) => status)).toEqual(["Up 2 hours", "Exited (0)", "Stopped"]);
+        expect(services.at(-1)).toEqual({ name: "old", image: "", updateAvailable: false });
+        expect(stackResource(BASE, stack({ state: "stopped", services: [{ state: "exited" }] })).services[0]?.state).toBe("stopped");
+    });
+
     // Komodo sends an empty Option as null (a stopped stack's `status`); passing it through failed the overview's
     // output validation and blanked the whole board.
     test("null fields from Komodo drop out and the overview still validates", () => {
@@ -122,6 +138,11 @@ describe("servers", () => {
 });
 
 describe("alerts", () => {
+    test("uses Komodo's own resolution timestamp only when supplied", () => {
+        expect(deployAlert({ ts: 12, resolved: true, resolved_ts: 50 }, 0)).toMatchObject({ resolved: true, resolvedAt: 50 });
+        expect(deployAlert({ ts: 12, resolved: true, resolved_ts: null }, 0)).not.toHaveProperty("resolvedAt");
+    });
+
     test("a container state change flattens to its transition, resource and host", () => {
         const alert = deployAlert(
             {

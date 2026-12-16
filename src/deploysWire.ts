@@ -37,6 +37,10 @@ export type DeployTriggerWire = z.infer<typeof DeployTriggerWireSchema>;
 
 // ---- records ------------------------------------------------------------------------------------------------------
 
+// Explicit requests only. CI, timed checks, promotions by `after` and automatic rollbacks have no caller.
+export const DeployBySchema = z.enum(["person", "agent"]);
+export type DeployBy = z.infer<typeof DeployBySchema>;
+
 export const DeployRecordWireSchema = z.looseObject({
     id: z.string(),
     repo: z.string(),
@@ -45,7 +49,7 @@ export const DeployRecordWireSchema = z.looseObject({
     commit: z.string(),
     ref: z.string().optional(),
     // What started it: `manual`, `ci`, `registry`, `after`, `rollback`, `promote`, `secret-change`, or one newer.
-    trigger: z.looseObject({ kind: z.string(), detail: z.string().optional(), url: z.string().optional() }),
+    trigger: z.looseObject({ kind: z.string(), by: DeployBySchema.optional(), detail: z.string().optional(), url: z.string().optional() }),
     outcome: DeployOutcomeWireSchema,
     queuedAt: z.string(),
     startedAt: z.string().optional(),

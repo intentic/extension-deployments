@@ -90,7 +90,10 @@ export function useDeploymentBoard(capability: Ref<string>) {
 // and each names its connection as it was at the press, never as the route reads once the reader is on the board.
 
 // Starts an isolated agent seeded with the resource and its logs; resolves to the conversation/card id.
-export const startFix = async (capability: string, { resource, pick }: { resource: DeployResource; pick?: AgentRunChoice | undefined }): Promise<DeployFixResponse> =>
+export const startFix = async (
+    capability: string,
+    { resource, pick, lines }: { resource: DeployResource; pick?: AgentRunChoice | undefined; lines?: string | undefined },
+): Promise<DeployFixResponse> =>
     DeployFixResponseSchema.parse(
         await host().backend.json(
             `${connectionRoutes(capability)}/fix`,
@@ -100,6 +103,8 @@ export const startFix = async (capability: string, { resource, pick }: { resourc
                 // The knobs ride with the pair: the daemon fills a pinned entry's in only for a run that
                 // named no model, so a pick without them drops to the provider's own defaults.
                 ...(pick === undefined ? {} : { pick: runPickOf(pick) }),
+                // Log lines the reader picked: the agent is asked about them first.
+                ...(lines === undefined ? {} : { lines: lines.slice(0, 20_000) }),
             }),
         ),
     );

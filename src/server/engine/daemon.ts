@@ -89,9 +89,9 @@ const deadline = (ms: number, signal: AbortSignal | undefined): AbortSignal =>
 const segment = encodeURIComponent;
 const OpAnswerSchema = z.looseObject({ output: z.string().default("") });
 
-// The stack list with each stack's owner read (native-overview's schema keeps it as an unknown extra field).
+// A managed deploy also needs the owning sandbox's name.
 export const stackOwner = (stack: DeviceStacks["stacks"][number]): z.infer<typeof StackOwnerWireSchema> | undefined => {
-    const parsed = StackOwnerWireSchema.safeParse((stack as { owner?: unknown }).owner);
+    const parsed = StackOwnerWireSchema.safeParse(stack.owner);
     return parsed.success ? parsed.data : undefined;
 };
 

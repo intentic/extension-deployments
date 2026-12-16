@@ -1,7 +1,6 @@
-import { type IconName, type StatusVariant, type Tone, toneInk } from "@intentic/extension-ui";
-import type { DeployServerState, DeployState } from "./contract";
+import { type IconName, type Tone, toneInk } from "@intentic/extension-ui";
+import type { DeployState } from "./contract";
 import type { DeployOutcomeWire } from "./deploysWire";
-import type { IncidentTone } from "./incidents";
 
 // Every state's look, in one table, named by the kit's own tones (toneInk), so a deployment's "danger" is the shell's.
 // `stopped` is neutral, not red, by design: most things are stopped on purpose, only `unhealthy` and an incident turn red.
@@ -34,20 +33,6 @@ export const OUTCOME_LOOK: Record<DeployOutcomeWire, StateLook> = {
     refused: { icon: `ban`, spin: false, label: `refused`, tone: `warning` },
     superseded: { icon: `forward`, spin: false, label: `superseded`, tone: `neutral` },
     unknown: STATE_LOOK.unknown,
-};
-
-// A host that answers is the default and says nothing; only a host that doesn't, or is switched off, wears a badge.
-export const SERVER_BADGE: Record<DeployServerState, { readonly variant: StatusVariant; readonly label: string } | undefined> = {
-    ok: undefined,
-    unreachable: { variant: `danger`, label: `unreachable` },
-    disabled: { variant: `neutral`, label: `disabled` },
-};
-
-// An incident's glyph by tier; the row tints it with the same tone.
-export const INCIDENT_ICON: Record<IncidentTone, IconName> = {
-    danger: `exclamation-circle`,
-    warning: `exclamation-triangle`,
-    info: `arrow-circle-up`,
 };
 
 // A host figure's tone at thresholds an operator already thinks in: quiet under 75, worth noticing past it, acting on

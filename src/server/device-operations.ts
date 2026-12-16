@@ -19,7 +19,7 @@ export interface DeviceOperations {
     // a restart under a deploy would race it. `work`'s answer may carry the commit a deploy sent.
     readonly start: (
         connection: string,
-        operation: { readonly stack: string; readonly action: string; readonly repo?: string | undefined },
+        operation: Pick<DeployOperation, "stack" | "action" | "repo" | "by">,
         work: () => Promise<{ readonly commit?: string } | void>,
     ) => { readonly started: DeployOperation; readonly settled: Promise<DeployOperation> };
 }
@@ -37,11 +37,12 @@ export const deviceOperations = (now: () => number = Date.now): DeviceOperations
     return {
         list: (connection) => byConnection.get(connection) ?? [],
         running,
-        start: (connection, { stack, action, repo }, work) => {
+        start: (connection, operation, work) => {
+            const { stack } = operation;
             if (running(connection, stack)) {
                 throw new OperationBusy(`${stack} is still busy with what was started before; try again once it finishes`);
             }
-            const started: DeployOperation = { stack, action, ...(repo === undefined ? {} : { repo }), startedAt: now() };
+            const started: DeployOperation = { ...operation, startedAt: now() };
             byConnection.set(connection, [started, ...(byConnection.get(connection) ?? [])].slice(0, KEPT));
             // Never rejects: how it ended is the entry itself, which a caller that waits (the agent's tool) reads.
             const settled = work().then(

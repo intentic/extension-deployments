@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { daemonDeploys } from "./daemon.js";
 import { memoryDoc } from "./doc.js";
-import { DIGESTS, deployedAnswer, engineFixture, fakeDaemon, refusal, restack, stackRepo } from "./engine.testing.js";
+import { DIGESTS, deployedAnswer, engineFixture, fakeDaemon, refusal, restack, sideCommit, stackRepo } from "./engine.testing.js";
 import { createDeploysEngine, RESTARTED } from "./engine.js";
 import type { StackSpecInput } from "./manifest.js";
-import { type DeployRecord, deploysStore, type RecordsFile } from "./records.js";
+import { deployPipelines } from "./pipelines.js";
+import { type DeployRecord, deploysStore, type RecordsFile, recordsSince } from "./records.js";
 
 // The engine against real git and a fake of the daemon's routes (engine.testing.ts): what a managed deploy sends the
 // daemon and keeps on its record, how each stack's lane runs one deploy at a time and replaces the one waiting, what a
@@ -30,6 +31,78 @@ const WEB: StackSpecInput = {
     env: { API_TOKEN: "{{secret:API_TOKEN}}", TAG: "{{deploy:sha8}}", WHERE: "{{deploy:ref}}/{{deploy:stack}}" },
     health: { timeoutSeconds: 60, http: ["http://127.0.0.1:8080/health"] },
 };
+
+describe("the estate across stacks and repositories", () => {
+    test("activity includes any queue, start or end at the cutoff, newest change first, before limiting", async () => {
+        const stamp = (ms: number) => new Date(ms).toISOString();
+        const entry: Omit<DeployRecord, "id" | "outcome"> = {
+            repo: "shop", stack: "web", device: "rog", commit: "a".repeat(40), trigger: { kind: "manual" }, secretNames: [], queuedAt: stamp(1),
+        };
+        const records = memoryDoc<RecordsFile>({
+            older: { ...entry, id: "older", outcome: "failed", endedAt: stamp(9) },
+            ended: { ...entry, id: "ended", outcome: "succeeded", endedAt: stamp(30) },
+            started: { ...entry, id: "started", repo: "docs", outcome: "running", startedAt: stamp(20) },
+            queued: { ...entry, id: "queued", stack: "staging", outcome: "queued", queuedAt: stamp(10) },
+        });
+        const { engine } = engineFixture(root, fakeDaemon(), records);
+        const all = await engine.records();
+        expect(recordsSince(all, 10).map(({ id }) => id)).toEqual(["ended", "started", "queued"]);
+        expect(recordsSince(all, 10, 1).map(({ id }) => id)).toEqual(["ended"]);
+        expect(recordsSince(all, 31)).toEqual([]);
+    });
+
+    test("orders stages from HEAD and counts commits from each predecessor, including divergent history", async () => {
+        const stacks: StackSpecInput[] = [
+            { name: "production", device: "rog", triggers: [{ after: { stack: "staging" } }] },
+            { name: "staging", device: "ROG", triggers: [{ registry: { every: "5m" } }, { ci: { branch: "main" } }] },
+            { name: "preview", device: "rog", triggers: [{ registry: { every: "1h" } }] },
+            { name: "manual", device: "unknown" },
+        ];
+        const old = await stackRepo(root, "shop", stacks);
+        const other = await sideCommit(root, "shop", old, "other");
+        const staged = await restack(root, "shop", stacks, "staged");
+        const head = await restack(root, "shop", stacks, "next release");
+        await stackRepo(root, "docs", [{ name: "production", device: "rog" }]);
+        await stackRepo(root, "empty", []);
+        const daemon = fakeDaemon();
+        const { engine } = engineFixture(root, daemon);
+        const deploy = async (stack: string, commit: string) => {
+            const queued = await engine.enqueue({ repo: "shop", stack, commit, trigger: { kind: "manual" } });
+            expect((await engine.settled(queued.id)).outcome).toBe("succeeded");
+        };
+        await deploy("production", other);
+        await deploy("staging", staged);
+        await deploy("preview", head);
+        const { pipelines } = await deployPipelines({ root, daemon: daemon.client, engine });
+        expect(pipelines.map(({ repo }) => repo)).toEqual(["docs", "shop"]);
+        expect(pipelines[0]?.stages[0]).not.toHaveProperty("commit");
+        expect(pipelines[1]?.head).toMatchObject({ commit: head, subject: "next release", at: expect.any(Number) });
+        expect(pipelines[1]?.head?.at).toBeGreaterThan(1_000_000_000_000);
+        expect(pipelines[1]?.stages).toEqual([
+            { stack: "staging", device: "ROG", deviceId: "rog", via: "ci", commit: staged, behind: 1 },
+            { stack: "production", device: "rog", deviceId: "rog", via: "after", from: "staging", commit: other, behind: 1 },
+            { stack: "preview", device: "rog", deviceId: "rog", via: "registry", commit: head, behind: 0 },
+            { stack: "manual", device: "unknown", via: "manual" },
+        ]);
+    });
+
+    test("never substitutes HEAD for an undeployed predecessor or zero for a missing git object", async () => {
+        await stackRepo(root, "shop", [
+            { name: "prod", device: "rog", triggers: [{ after: { stack: "test" } }] },
+            { name: "test", device: "rog" },
+            { name: "other", device: "rog" },
+        ]);
+        const entry: DeployRecord = {
+            id: "id", repo: "shop", stack: "prod", device: "rog", commit: "f".repeat(40), outcome: "succeeded",
+            trigger: { kind: "manual" }, secretNames: [], queuedAt: new Date().toISOString(),
+        };
+        const daemon = fakeDaemon();
+        const { engine } = engineFixture(root, daemon, memoryDoc<RecordsFile>({ id: entry, other: { ...entry, stack: "other", id: "other" } }));
+        const { pipelines } = await deployPipelines({ root, daemon: daemon.client, engine });
+        expect(pipelines[0]?.stages).toMatchObject([{ stack: "test" }, { stack: "prod", commit: entry.commit }, { stack: "other", commit: entry.commit }]);
+        expect(pipelines[0]?.stages.every((stage) => stage.behind === undefined)).toBe(true);
+    });
+});
 
 describe("a deploy", () => {
     test("sends the stack with its own facts filled and secret references left for the daemon, and keeps names and marks", async () => {
@@ -285,7 +358,7 @@ describe("rollback and promotion", () => {
         const { engine } = engineFixture(root, daemon);
         const current = await engine.settled((await engine.enqueue({ repo: "shop", stack: "web", commit: good, trigger: { kind: "manual" } })).id);
 
-        const broken = await engine.settled((await engine.enqueue({ repo: "shop", stack: "web", commit: bad, trigger: { kind: "ci" } })).id);
+        const broken = await engine.settled((await engine.enqueue({ repo: "shop", stack: "web", commit: bad, trigger: { kind: "manual", by: "person" } })).id);
 
         expect(broken).toMatchObject({
             outcome: "rolled-back",
@@ -293,6 +366,7 @@ describe("rollback and promotion", () => {
             error: "web did not come up healthy in 60 s: GET http://127.0.0.1:8080/health answered 502 (it saw {{secret:API_TOKEN}})",
         });
         const rollbacks = (await engine.history({ repo: "shop", stack: "web" })).filter((record) => record.trigger.kind === "rollback");
+        expect(rollbacks[0]?.trigger).not.toHaveProperty("by");
         expect(rollbacks).toMatchObject([{ outcome: "succeeded", commit: good, pins: DIGESTS, trigger: { kind: "rollback", detail: `after ${broken.id} failed, back to ${current.id}` } }]);
         expect(daemon.deploys().map((call) => [(call.body as { commit: string }).commit, (call.body as { pins?: unknown }).pins])).toEqual([
             [good, undefined],

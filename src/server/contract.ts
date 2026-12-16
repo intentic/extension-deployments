@@ -4,10 +4,13 @@ import {
     DeviceActionParamSchema,
     DeviceDeployParamSchema,
     DeviceEnvironmentParamSchema,
+    DeviceFilesParamSchema,
     DeviceFixParamSchema,
     DeviceLinkParamSchema,
     DeviceLogsParamSchema,
     DeviceParamSchema,
+    DeviceServiceParamSchema,
+    DeviceStackParamSchema,
     DeployActionParamSchema,
     DeployCapabilityParamSchema,
     DeployFixParamSchema,
@@ -23,9 +26,17 @@ import {
     EnvironmentDeployParamSchema,
     EnvironmentHistoryParamSchema,
     EnvironmentPromoteParamSchema,
+    EnvironmentRecordsParamSchema,
+    EnvironmentRecordsResponseSchema,
     EnvironmentRollbackParamSchema,
     EnvironmentHistoryResponseSchema,
     EnvironmentsOverviewSchema,
+    PipelinesResponseSchema,
+    StackConfigSchema,
+    StackDiffSchema,
+    StackFileSchema,
+    StackFilesSchema,
+    StackStatsSchema,
 } from "../contract.js";
 
 const OkSchema = z.object({ ok: z.literal(true) });
@@ -61,6 +72,11 @@ export const deviceContract = {
     deviceAction: oc.route({ method: "POST", path: "/device/{device}/action" }).input(DeviceActionParamSchema).output(OkSchema),
     deviceLink: oc.route({ method: "POST", path: "/device/{device}/link" }).input(DeviceLinkParamSchema).output(OkSchema),
     deviceLogs: oc.route({ method: "POST", path: "/device/{device}/logs" }).input(DeviceLogsParamSchema).output(DeployLogsResponseSchema),
+    deviceStats: oc.route({ method: "POST", path: "/device/{device}/stats" }).input(DeviceStackParamSchema).output(StackStatsSchema),
+    deviceConfig: oc.route({ method: "POST", path: "/device/{device}/config" }).input(DeviceStackParamSchema).output(StackConfigSchema),
+    deviceFiles: oc.route({ method: "POST", path: "/device/{device}/files" }).input(DeviceFilesParamSchema).output(StackFilesSchema),
+    deviceFile: oc.route({ method: "POST", path: "/device/{device}/file" }).input(DeviceFilesParamSchema).output(StackFileSchema),
+    deviceDiff: oc.route({ method: "POST", path: "/device/{device}/diff" }).input(DeviceServiceParamSchema).output(StackDiffSchema),
     deviceFix: oc.route({ method: "POST", path: "/device/{device}/fix" }).input(DeviceFixParamSchema).output(DeployFixResponseSchema),
     deviceSeen: oc.route({ method: "POST", path: "/device/{device}/seen" }).input(DeviceParamSchema).output(DeploySeenResponseSchema),
     // Packs the repo's committed tree and runs it on the computer as this stack; links the repo to the stack once it went.
@@ -76,6 +92,8 @@ export const deviceContract = {
 // device board shows the ones its computer runs. A press answers the record it queued at once; the deploy runs on.
 export const environmentsContract = {
     environments: oc.route({ method: "GET", path: "/environments" }).output(EnvironmentsOverviewSchema),
+    environmentRecords: oc.route({ method: "GET", path: "/environments/records" }).input(EnvironmentRecordsParamSchema).output(EnvironmentRecordsResponseSchema),
+    pipelines: oc.route({ method: "GET", path: "/environments/pipelines" }).output(PipelinesResponseSchema),
     environmentHistory: oc
         .route({ method: "GET", path: "/environments/history" })
         .input(EnvironmentHistoryParamSchema)

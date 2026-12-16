@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import { DeployBySchema } from "../../deploysWire.js";
 import type { JsonDoc } from "./doc.js";
 
 // EVERY DEPLOY OF A MANAGED STACK, by id, in the extension's state directory (`deploys.json`). The waiting ones are the
@@ -39,6 +40,7 @@ export const DeployRecordSchema = z.object({
     ref: z.string().optional(),
     trigger: z.object({
         kind: DeployTriggerKindSchema,
+        by: DeployBySchema.optional(),
         // One line: the CI run and job, who pressed, the stack promoted from.
         detail: z.string().max(300).optional(),
         url: z.string().optional(),
@@ -92,6 +94,27 @@ export const stackKey = (repo: string, stack: string): string => `${repo}\u0000$
 
 // Newest first: by when each was queued, then by id, which is minted in time order.
 export const newestFirst = (left: DeployRecord, right: DeployRecord): number => right.queuedAt.localeCompare(left.queuedAt) || right.id.localeCompare(left.id);
+
+// Activity across every stack, including an older deploy that only just ended. Apply the limit after ordering by
+// the most recent change, retaining history's order as a tie-breaker.
+const lastChange = (record: DeployRecord): number => {
+    let latest = -Infinity;
+    for (const stamp of [record.queuedAt, record.startedAt, record.endedAt]) {
+        const at = stamp === undefined ? NaN : Date.parse(stamp);
+        if (at > latest) {
+            latest = at;
+        }
+    }
+    return latest;
+};
+
+export const recordsSince = (records: readonly DeployRecord[], since: number, limit?: number): DeployRecord[] =>
+    records
+        .map((record) => ({ record, at: lastChange(record) }))
+        .filter(({ at }) => at >= since)
+        .sort((a, b) => b.at - a.at || newestFirst(a.record, b.record))
+        .slice(0, limit)
+        .map(({ record }) => record);
 
 // Ids that sort in the order they were minted: the time, a counter for the same millisecond, then a few random bytes.
 let minted = 0;

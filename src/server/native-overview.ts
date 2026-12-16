@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { DeployAlert, DeployResource, DeployServer, DeployState } from "../contract.js";
-import type { DeviceRowWire } from "../deploysWire.js";
+import type { DeployAlert, DeployResource, DeployServer, DeployService, DeployServiceState, DeployState } from "../contract.js";
+import { type DeviceRowWire, type HostStatsWire, StackOwnerWireSchema } from "../deploysWire.js";
 import { resolveDevice } from "./engine/devices.js";
 
 // One connected computer's compose stacks, in the board's vocabulary: the same rows, host strip and alert log a Komodo
@@ -18,7 +18,13 @@ const ServiceSchema = z.looseObject({
     image: z.string(),
     state: z.string(),
     status: z.string(),
-    health: z.string().optional(),
+    health: z.string().optional().catch(undefined),
+    // Older agents omit these. A detail Docker could not supply must not cost us the whole listing.
+    ports: z.array(z.string()).optional().catch(undefined),
+    restart: z.string().optional().catch(undefined),
+    exitCode: z.number().int().optional().catch(undefined),
+    startedAt: z.string().optional().catch(undefined),
+    finishedAt: z.string().optional().catch(undefined),
 });
 const StackSchema = z.looseObject({
     name: z.string(),
@@ -26,6 +32,7 @@ const StackSchema = z.looseObject({
     configFiles: z.array(z.string()).default([]),
     workingDir: z.string().optional(),
     managed: z.boolean().default(false),
+    owner: StackOwnerWireSchema.partial({ sandbox: true }).optional().catch(undefined),
     sandbox: z.boolean().default(false),
     services: z.array(ServiceSchema).default([]),
 });
@@ -34,48 +41,77 @@ export type DeviceStacks = z.infer<typeof DeviceStacksSchema>;
 export type DeviceStack = z.infer<typeof StackSchema>;
 type DeviceService = z.infer<typeof ServiceSchema>;
 
-// A one-shot service (a migration, a seed) that finished is `exited (0)`, and that is it working, not it breaking.
-const exitCode = (status: string): number | undefined => {
-    const matched = /^Exited \((-?\d+)\)/u.exec(status);
-    return matched?.[1] === undefined ? undefined : Number(matched[1]);
+// A clean exit is normal for a migration. It is an outage for a service meant to stay up beside its siblings.
+// Without a policy (older agents), only the code tells us which it was. Stopping a whole stack often leaves 137 or 143.
+const serviceState = (service: DeviceService, running: boolean, code: number | undefined): DeployServiceState => {
+    switch (service.state) {
+        case "running":
+            return service.health === "unhealthy" ? "failing" : service.health === "starting" ? "starting" : "up";
+        case "restarting":
+        case "dead":
+            return "failing";
+        case "created":
+            return "starting";
+        case "paused":
+            return "down";
+        case "exited":
+            if (running && code !== undefined && code !== 0) {
+                return "failing";
+            }
+            if (service.restart === "always" || service.restart === "unless-stopped") {
+                return running ? "down" : "stopped";
+            }
+            return code === 0 ? "done" : "stopped";
+        default:
+            return "unknown";
+    }
 };
 
-// Never a resting state, whoever asked for it: a failing healthcheck, a crash loop, a container Docker gave up on.
-const failing = (service: DeviceService): boolean => service.health === "unhealthy" || service.state === "restarting" || service.state === "dead";
-
-// A service that stopped on an error while the rest of its stack runs on: a partial outage. A whole stack that is down
-// is a level, not a breakage (it may have been stopped on purpose, and a stopped container's exit code often says a
-// signal, 137 or 143, either way); what says a running stack went down is the move, which foldStates records.
-const crashedBeside = (service: DeviceService, stack: DeviceStack): boolean =>
-    service.state === "exited" &&
-    (exitCode(service.status) ?? 1) !== 0 &&
-    stack.services.some((other) => other.state === "running");
-
-const broken = (stack: DeviceStack) => (service: DeviceService): boolean => failing(service) || crashedBeside(service, stack);
-
-// The stack's one state from its services: anything broken wins, then anything running, then stopped. A stack whose
-// services finished cleanly (only one-shots, all exit 0) reads as stopped, which is what it is.
-export const stackState = (stack: DeviceStack): DeployState => {
-    if (stack.services.length === 0) {
-        return "unknown";
-    }
-    if (stack.services.some(broken(stack))) {
-        return "unhealthy";
-    }
-    if (stack.services.some((service) => service.state === "running")) {
-        return stack.services.some((service) => service.health === "starting") ? "deploying" : "running";
-    }
-    return "stopped";
+// Docker's zero date (year 1) means the container hasn't started or finished yet.
+const timestamp = (iso: string | undefined): number | undefined => {
+    const ms = iso === undefined ? NaN : Date.parse(iso);
+    return ms >= 0 ? ms : undefined;
 };
 
-// The row's status line: what is wrong with which service when something is, else compose's own summary.
-const stackStatus = (stack: DeviceStack): string => {
-    const failed = stack.services.filter(broken(stack));
-    if (failed.length === 0) {
-        return stack.status;
+const describeStack = (stack: DeviceStack) => {
+    const running = stack.services.some((service) => service.state === "running");
+    let since: number | undefined;
+    const services = stack.services.map((service): DeployService => {
+        const { container, image, status, health, ports, restart } = service;
+        const code = service.exitCode ?? Number(/^Exited \((-?\d+)\)/u.exec(status)?.[1]);
+        const exitCode = Number.isFinite(code) ? code : undefined;
+        const at = timestamp(service.state === "running" ? service.startedAt : service.finishedAt);
+        if (service.state === "running" && at !== undefined && (since === undefined || at > since)) {
+            since = at;
+        }
+        return {
+            name: service.service,
+            image,
+            updateAvailable: false,
+            state: serviceState(service, running, exitCode),
+            status,
+            container,
+            ...(health === "healthy" || health === "starting" || health === "unhealthy" ? { health } : {}),
+            ...(ports === undefined ? {} : { ports }),
+            ...(restart === undefined ? {} : { restart }),
+            ...(at === undefined ? {} : { since: at }),
+            ...(exitCode === undefined ? {} : { exitCode }),
+        };
+    });
+    const broken = services.filter((service) => service.state === "failing" || service.state === "down");
+    const status = broken.length === 0 ? stack.status : broken.map((service) => `${service.name}: ${service.status}`).join(", ");
+    let state: DeployState = "stopped";
+    if (broken.length > 0) {
+        state = "unhealthy";
+    } else if (running && services.some((service) => service.state === "starting")) {
+        state = "deploying";
+    } else if (services.some((service) => service.state === "up")) {
+        state = "running";
     }
-    return failed.map((service) => `${service.service}: ${service.health === "unhealthy" ? "unhealthy" : service.status}`).join(", ");
+    return { services, status, state, ...(since === undefined ? {} : { since }) };
 };
+
+export const stackState = (stack: DeviceStack): DeployState => describeStack(stack).state;
 
 // The board's rows: stacks only, and never an Intentic sandbox's own project (the Devices view drives those).
 export const deviceResources = (device: string, stacks: readonly DeviceStack[]): DeployResource[] =>
@@ -87,14 +123,14 @@ export const deviceResources = (device: string, stacks: readonly DeviceStack[]):
                 kind: "stack" as const,
                 id: stack.name,
                 name: stack.name,
-                state: stackState(stack),
-                status: stackStatus(stack),
+                ...describeStack(stack),
+                managed: stack.managed,
+                ownedElsewhere: stack.owner?.you === false,
                 server: device,
                 ...(image === undefined ? {} : { image }),
                 ...(stack.workingDir === undefined ? {} : { folder: stack.workingDir }),
                 // Docker answers nothing about newer images without pulling them; `Update` (pull) is still on every row.
                 updateAvailable: false,
-                services: stack.services.map((service) => ({ name: service.service, image: service.image, updateAvailable: false })),
                 url: "",
             };
         });
@@ -105,13 +141,27 @@ export const deviceResources = (device: string, stacks: readonly DeviceStack[]):
 export const sandboxesOf = (device: string, rows: readonly DeviceRowWire[]): { name: string; running: boolean }[] | undefined =>
     resolveDevice(device, rows)?.row?.sandboxes?.map((box) => ({ name: box.name ?? box.slug, running: box.running }));
 
-// The host strip: the computer itself, answering or not. It reports no gauges through this route.
-export const deviceServer = (device: string, reachable: boolean): DeployServer => ({
-    id: device,
-    name: device,
-    state: reachable ? "ok" : "unreachable",
-    url: "",
-});
+// The monitor checks every measured disk. Show Docker's volume when there is more than one.
+export const deviceServer = (device: string, reachable: boolean, stats?: HostStatsWire): DeployServer => {
+    const server: DeployServer = { id: device, name: device, state: reachable ? "ok" : "unreachable", url: "" };
+    if (stats === undefined) {
+        return server;
+    }
+    const { memory } = stats;
+    if (memory.totalBytes > 0) {
+        server.memTotalBytes = memory.totalBytes;
+        server.memUsedBytes = memory.totalBytes - memory.availableBytes;
+        server.memPercent = Math.round((server.memUsedBytes / server.memTotalBytes) * 100);
+    }
+    const disks = stats.disks.filter((disk) => disk.totalBytes > 0);
+    const disk = disks.find((candidate) => candidate.role === "docker") ?? disks[0];
+    if (disk !== undefined) {
+        server.diskTotalBytes = disk.totalBytes;
+        server.diskUsedBytes = disk.totalBytes - disk.freeBytes;
+        server.diskPercent = Math.round((server.diskUsedBytes / server.diskTotalBytes) * 100);
+    }
+    return server;
+};
 
 // What the backend remembers per connection between reads: each stack's last state, and the alert log built from it.
 export interface NativeMemory {
@@ -146,7 +196,7 @@ export const foldStates = (
     const states: Record<string, DeployState> = {};
     let alerts = [...memory.alerts];
     const resolveFor = (name: string): void => {
-        alerts = alerts.map((alert) => (alert.resource === name && !alert.resolved ? { ...alert, resolved: true } : alert));
+        alerts = alerts.map((alert) => (alert.resource === name && !alert.resolved ? { ...alert, resolved: true, resolvedAt: at } : alert));
     };
     for (const resource of resources) {
         states[resource.name] = resource.state;

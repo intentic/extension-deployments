@@ -1,6 +1,6 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { DeviceRowWire, HostStatsWire, ListenerMessageWire } from "../../deploysWire.js";
-import type { DeviceStack, DeviceStacks } from "../native-overview.js";
+import { type DeviceStack, type DeviceStacks, stackState } from "../native-overview.js";
 import { type DeploysDaemon, stackOwner } from "./daemon.js";
 import { DEVICE_FEATURE_HOST_STATS, deviceCan, deviceOnline, resolveDevice } from "./devices.js";
 import type { DeploysEngine } from "./engine.js";
@@ -34,22 +34,17 @@ export interface MonitorDeps {
     readonly now: () => number;
 }
 
-// A compose project's state from its containers. A container that exited 0 beside running ones is a one-shot that
-// finished (a migration); any other one stopped beside them is the stack broken.
+// The same partial outages as the device board. The monitor distinguishes restart loops and counts a running
+// container waiting on its first healthcheck as running (there is no deploying state in the monitor).
 export const stackHealthOf = (found: DeviceStack | undefined): StackHealthState => {
     if (found === undefined) {
         return "missing";
     }
-    const { services } = found;
-    if (services.some((service) => service.state === "restarting")) {
+    if (found.services.some((service) => service.state === "restarting")) {
         return "restarting";
     }
-    if (!services.some((service) => service.state === "running")) {
-        return "stopped";
-    }
-    const finished = (service: (typeof services)[number]): boolean => service.state === "exited" && service.status.startsWith("Exited (0)");
-    const broken = services.some((service) => service.health === "unhealthy" || (service.state !== "running" && !finished(service)));
-    return broken ? "unhealthy" : "running";
+    const state = stackState(found);
+    return state === "deploying" ? "running" : state;
 };
 
 const BAD: ReadonlySet<StackHealthState> = new Set(["unhealthy", "restarting", "stopped", "missing"]);

@@ -2,8 +2,9 @@ import { errorMessage } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
 import type { AgentRunPick } from "@intentic/sandbox-contract";
 import { ORPCError } from "@orpc/server";
-import type { AgentTurnRequest, PressedBy } from "./agent-turn.js";
+import { type AgentTurnRequest, type PressedBy, selectedLogs, startBoardAgent } from "./agent-turn.js";
 import { type DeployAction, type DeployOverviewResponse, type DeployResource, deviceConnection } from "../contract.js";
+import type { DeployBy } from "../deploysWire.js";
 import type { DeviceDaemon, StackOp } from "./device-daemon.js";
 import type { DeviceOperations } from "./device-operations.js";
 import type { KomodoStore } from "./komodo-store.js";
@@ -67,8 +68,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
 
     const overview = async (device: string): Promise<DeployOverviewResponse> => {
         const connection = deviceConnection(device);
-        const seenAt = await deps.store.seenAt(connection);
-        const links = await deps.store.links(connection);
+        const { links, ...rememberedBoard } = await deps.store.overview(connection, now());
         const repoDirs = await deps.repoDirs();
         const operations = [...deps.operations.list(connection)];
         const remembered = await deps.memory.memory(connection);
@@ -77,7 +77,9 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
             deps.log(`could not list the sandboxes on "${device}": ${errorMessage(error)}`);
             return undefined;
         });
-        const common = { source: "device" as const, komodoUrl: "", operations, ...(seenAt === undefined ? {} : { seenAt }) };
+        // The monitor retains only which volumes are low. Older computers cannot supply a reading at all.
+        const statsRead = deps.daemon.hostStats(device).catch(() => undefined);
+        const common = { source: "device" as const, komodoUrl: "", operations, ...rememberedBoard };
         const withSandboxes = async () => {
             const sandboxes = await sandboxesRead;
             return sandboxes === undefined ? {} : { sandboxes };
@@ -133,7 +135,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
                 links,
             ),
             resources: shown,
-            servers: [deviceServer(device, true)],
+            servers: [deviceServer(device, true, await statsRead)],
             alerts: [...memory.alerts],
         };
     };
@@ -162,10 +164,10 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
     };
 
     // Started like any press, so the board shows it whoever asked; the agent's tool waits on `settled`, the board doesn't.
-    const startDeploy = async (device: string, repo: string, stack: string) => {
+    const startDeploy = async (device: string, repo: string, stack: string, by: DeployBy) => {
         await offeredRepo(device, repo);
         try {
-            return deps.operations.start(deviceConnection(device), { stack, action: "deploy", repo }, async () => {
+            return deps.operations.start(deviceConnection(device), { stack, action: "deploy", repo, by }, async () => {
                 const deployed = await deployNow(device, repo, stack);
                 return { commit: deployed.commit };
             });
@@ -175,7 +177,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
     };
 
     const deploy = async (device: string, repo: string, stack: string): Promise<{ ok: true }> => {
-        await startDeploy(device, repo, stack);
+        await startDeploy(device, repo, stack, "person");
         return { ok: true };
     };
 
@@ -185,7 +187,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
 
     // `managed` names the repository when the stack is a managed environment (engine/): its fix ships through
     // a managed deploy, and its `.env` is filled by the daemon at each deploy, never a hand edit.
-    const fix = async (device: string, stack: string, pick: AgentRunPick | undefined, managed?: string, pressedBy?: PressedBy): Promise<{ conversationId: string }> => {
+    const fix = async (device: string, stack: string, pick: AgentRunPick | undefined, managed?: string, pressedBy?: PressedBy, lines?: string): Promise<{ conversationId: string }> => {
         const found = await findStack(device, stack);
         const [resource] = deviceResources(device, [found]);
         const repo = managed ?? (await repoOf(device, stack));
@@ -194,6 +196,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
         const tail = plainText(log).trim().slice(-FIX_LOG_BYTES);
         const files = found.configFiles.length === 0 ? "compose no longer knows its files" : `its compose files are ${found.configFiles.join(", ")}`;
         const prompt = [
+            ...selectedLogs(lines),
             `The Docker compose stack "${stack}" on the computer "${device}" is ${resource?.state ?? "unknown"}${resource?.status === undefined ? "" : ` (${resource.status})`}. Investigate and fix it.`,
             `It runs from ${found.workingDir ?? "a folder compose did not record"} on ${device}; ${files}. Reach ${device} with the devices tools: run_command there with \`docker compose -p ${stack} ps\`, \`logs\` and the like.`,
             managed !== undefined
@@ -206,8 +209,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
                 : `Never put a secret's value into the conversation: a variable it is missing goes into the .env beside its compose file on ${device}, written from the sandbox's stored secrets (a \`{{secret:NAME}}\` reference in the Bash tool, then \`devices copy\` to ${device}).`,
             ...(tail === "" ? [] : [`--- stack log tail ---\n${tail}`]),
         ].join("\n\n");
-        return deps.startAgent({
-            kind: "deploy-fix",
+        return startBoardAgent(deps, deviceConnection(device), "fix", {
             name: stack,
             title: `Fix ${stack} on ${device}`,
             prompt,
@@ -237,8 +239,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
             `Write the .env WITHOUT ever showing a secret's value in this conversation: build the file in the Bash tool with \`{{secret:NAME}}\` references (they are replaced with the stored values when the command runs) into a private temporary file, then \`devices copy\` it to ${device}:${folder}/.env and delete the temporary file. List the stored secrets with \`secrets list\`; for one that is missing, ask the owner with \`secrets ask NAME --why "…"\` rather than inventing a value. Keep any variable the .env there already has unless it is wrong.`,
             `Then apply it: run_command on ${device} with \`docker compose -p ${stack} up -d\` in that folder, and check its services come up.`,
         ].join("\n\n");
-        return deps.startAgent({
-            kind: "deploy-env",
+        return startBoardAgent(deps, deviceConnection(device), "environment", {
             name: stack,
             title: `Environment for ${stack} on ${device}`,
             prompt,
@@ -247,7 +248,15 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
         });
     };
 
-    return { overview, action, logs, deploy, startDeploy, fix, environment, repoOf };
+    // Same refusal handling as logs. The daemon checks ownership and the agent's inspection feature.
+    const inspect: Pick<DeviceDaemon, "stats" | "config" | "files" | "file" | "diff"> = {
+        stats: (device, stack) => gateway(deps.daemon.stats(device, stack)),
+        config: (device, stack) => gateway(deps.daemon.config(device, stack)),
+        files: (device, stack, service, path) => gateway(deps.daemon.files(device, stack, service, path)),
+        file: (device, stack, service, path) => gateway(deps.daemon.file(device, stack, service, path)),
+        diff: (device, stack, service) => gateway(deps.daemon.diff(device, stack, service)),
+    };
+    return { overview, action, logs, deploy, startDeploy, fix, environment, repoOf, ...inspect };
 };
 
 export type DeviceBoard = ReturnType<typeof deviceBoard>;

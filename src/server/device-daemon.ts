@@ -1,6 +1,13 @@
 import type { ExtensionServerApi } from "@intentic/extension-api";
 import { z } from "zod";
-import { DevicesWireSchema } from "../deploysWire.js";
+import {
+    type StackConfig, StackConfigSchema,
+    type StackDiff, StackDiffSchema,
+    type StackFile, StackFileSchema,
+    type StackFiles, StackFilesSchema,
+    type StackStats, StackStatsSchema,
+} from "../contract.js";
+import { DevicesWireSchema, type HostStatsWire, HostStatsWireSchema } from "../deploysWire.js";
 import { type DeviceStacks, DeviceStacksSchema, sandboxesOf } from "./native-overview.js";
 
 // The daemon's device-stack routes (system.contract.ts: deviceStacks, deviceStackOp, deviceStackLogs, deployDeviceStack),
@@ -19,6 +26,12 @@ export interface DeviceDeployed {
 
 export interface DeviceDaemon {
     readonly stacks: (device: string) => Promise<DeviceStacks>;
+    readonly hostStats: (device: string) => Promise<HostStatsWire>;
+    readonly stats: (device: string, stack: string) => Promise<StackStats>;
+    readonly config: (device: string, stack: string) => Promise<StackConfig>;
+    readonly files: (device: string, stack: string, service: string, path: string) => Promise<StackFiles>;
+    readonly file: (device: string, stack: string, service: string, path: string) => Promise<StackFile>;
+    readonly diff: (device: string, stack: string, service: string) => Promise<StackDiff>;
     readonly op: (device: string, stack: string, op: StackOp) => Promise<string>;
     readonly logs: (device: string, stack: string, tail: number) => Promise<string>;
     readonly deploy: (device: string, stack: string, repo: string) => Promise<DeviceDeployed>;
@@ -28,6 +41,8 @@ export interface DeviceDaemon {
 
 // Reading is a docker listing on the far side of a device link: seconds, or a minute on a loaded machine.
 const READ_DEADLINE_MS = 60_000;
+// This extra reading must not hold up the whole computer's board.
+const HOST_STATS_DEADLINE_MS = 3_000;
 // `pull` fetches images and `up` may start a dozen containers.
 const OP_DEADLINE_MS = 10 * 60_000;
 // Packing, carrying and building, all three: the daemon's own call to the machine allows about as long.
@@ -72,11 +87,18 @@ export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">): DeviceDa
         return schema.parse(JSON.parse(text));
     };
     const base = (device: string): string => `/system/devices/${segment(device)}/stacks`;
+    const project = (device: string, stack: string): string => `${base(device)}/${segment(stack)}`;
     return {
         stacks: (device) => call(base(device), DeviceStacksSchema, READ_DEADLINE_MS),
-        op: async (device, stack, op) => (await call(`${base(device)}/${segment(stack)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
-        logs: async (device, stack, tail) => (await call(`${base(device)}/${segment(stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS)).text,
-        deploy: (device, stack, repo) => call(`${base(device)}/${segment(stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS, { repo }),
+        hostStats: (device) => call(`/system/devices/${segment(device)}/host-stats`, HostStatsWireSchema, HOST_STATS_DEADLINE_MS),
+        stats: (device, stack) => call(`${project(device, stack)}/stats`, StackStatsSchema, READ_DEADLINE_MS),
+        config: (device, stack) => call(`${project(device, stack)}/config`, StackConfigSchema, READ_DEADLINE_MS),
+        files: (device, stack, service, path) => call(`${project(device, stack)}/files?${new URLSearchParams({ service, path })}`, StackFilesSchema, READ_DEADLINE_MS),
+        file: (device, stack, service, path) => call(`${project(device, stack)}/file?${new URLSearchParams({ service, path })}`, StackFileSchema, READ_DEADLINE_MS),
+        diff: (device, stack, service) => call(`${project(device, stack)}/diff?${new URLSearchParams({ service })}`, StackDiffSchema, READ_DEADLINE_MS),
+        op: async (device, stack, op) => (await call(`${project(device, stack)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
+        logs: async (device, stack, tail) => (await call(`${project(device, stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS)).text,
+        deploy: (device, stack, repo) => call(`${project(device, stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS, { repo }),
         sandboxes: async (device) => sandboxesOf(device, (await call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS)).devices),
     };
 };

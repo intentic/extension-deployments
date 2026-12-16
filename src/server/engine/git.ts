@@ -4,6 +4,7 @@ import { join, relative, sep } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { ORPCError } from "@orpc/server";
 import type { z } from "zod";
+import { CommitWireSchema } from "../../deploysWire.js";
 import { discoverRepoDirs } from "../discover.js";
 import { STACKS_MANIFEST_PATH, type StackSpec, type StacksManifest, StacksManifestSchema } from "./manifest.js";
 
@@ -151,6 +152,28 @@ export const branchOf = async (dir: string, git: Git = runGit): Promise<string |
         // A detached HEAD is git failing to name a branch, which is the answer: none.
         () => undefined,
     );
+
+// One local read for the pipeline's HEAD, subject and committer time. The board uses epoch ms, git gives seconds.
+export const pipelineHead = async (dir: string, git: Git = runGit) => {
+    const line = await git(dir, ["log", "-1", "--format=%H%x00%ct%x00%s", "HEAD"]).catch(() => undefined);
+    const [commit, seconds, subject] = line?.trimEnd().split("\0") ?? [];
+    if (!CommitWireSchema.safeParse(commit).success || commit === undefined) {
+        const fallback = await resolvedCommit(dir, "HEAD", git);
+        return fallback === undefined ? undefined : { commit: fallback };
+    }
+    const at = Number(seconds) * 1000;
+    return { commit, ...(subject ? { subject } : {}), ...(Number.isFinite(at) ? { at } : {}) };
+};
+
+// A two-dot range counts only commits the previous stage has and this one lacks, even across a branch or rollback.
+// The board never fetches a missing object or takes a failed count to mean zero.
+export const commitsBehind = async (dir: string, stage: string, before: string, git: Git = runGit): Promise<number | undefined> => {
+    if (!CommitWireSchema.safeParse(stage).success || !CommitWireSchema.safeParse(before).success) {
+        return undefined;
+    }
+    const count = await git(dir, ["rev-list", "--count", `${stage}..${before}`]).catch(() => undefined);
+    return count !== undefined && /^\d+$/u.test(count.trim()) ? Number(count.trim()) : undefined;
+};
 
 const resolvedCommit = async (dir: string, wanted: string, git: Git): Promise<string | undefined> =>
     git(dir, ["rev-parse", "--verify", "--quiet", `${wanted}^{commit}`]).then(

@@ -419,7 +419,7 @@ const composeTools = (deps: ToolDeps): readonly ToolDefinition[] => [
                 if (stack === undefined || !StackNameSchema.safeParse(stack).success) {
                     return text(`"${repo}" is not a workspace repository with a compose file at its root, or "${stack ?? ""}" is not a stack name`, true);
                 }
-                const { settled } = await deps.board.startDeploy(device, repo, stack);
+                const { settled } = await deps.board.startDeploy(device, repo, stack, "agent");
                 const ended = await settled;
                 if (ended.error !== undefined) {
                     return text(`The deploy of ${repo} to ${stack} on ${device} failed: ${ended.error}`, true);

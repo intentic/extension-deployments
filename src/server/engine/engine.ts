@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { ListenerMessageWire } from "../../deploysWire.js";
+import type { DeployBy, ListenerMessageWire } from "../../deploysWire.js";
 import type { DeploysDaemon } from "./daemon.js";
 import { branchOf, exactCommit, type Git, headCommit, manifestAt, repoFolder, runGit } from "./git.js";
 import { type BookDeps, createLanes, createRecordBook, lastGood, type Logger, type RecordBook } from "./lanes.js";
@@ -68,8 +68,8 @@ export interface DeploysEngine {
     readonly settled: (id: string, signal?: AbortSignal) => Promise<DeployRecord>;
     readonly records: () => Promise<readonly DeployRecord[]>;
     readonly history: (ref: StackRef, limit?: number) => Promise<readonly DeployRecord[]>;
-    readonly rollback: (ref: StackRef & { readonly to?: string | undefined }, detail?: string) => Promise<DeployRecord>;
-    readonly promote: (repo: string, from: string, to: string, detail?: string) => Promise<DeployRecord>;
+    readonly rollback: (ref: StackRef & { readonly to?: string | undefined }, detail?: string, by?: DeployBy) => Promise<DeployRecord>;
+    readonly promote: (repo: string, from: string, to: string, detail?: string, by?: DeployBy) => Promise<DeployRecord>;
     readonly onDeployRecord: (listener: (record: DeployRecord) => void) => () => void;
     readonly setStackState: (repo: string, stack: string, state: StackHealthState, since?: string, ownedElsewhere?: boolean) => void;
     readonly stackState: (repo: string, stack: string) => StackState;
@@ -170,7 +170,7 @@ const stackRecords = async (book: RecordBook, ref: StackRef): Promise<DeployReco
     (await book.store.all()).filter((record) => record.repo === ref.repo && record.stack === ref.stack);
 
 // An earlier successful deploy of the stack, as a request: the one named, or the one before the current one.
-const rollbackRequest = async (book: RecordBook, ref: StackRef & { readonly to?: string | undefined }, detail?: string): Promise<EnqueueRequest> => {
+const rollbackRequest = async (book: RecordBook, ref: StackRef & { readonly to?: string | undefined }, detail?: string, by?: DeployBy): Promise<EnqueueRequest> => {
     const good = (await stackRecords(book, ref)).filter((record) => record.outcome === "succeeded");
     const target = ref.to === undefined ? good[1] : good.find((record) => record.id === ref.to);
     if (target === undefined) {
@@ -181,17 +181,17 @@ const rollbackRequest = async (book: RecordBook, ref: StackRef & { readonly to?:
                     : `"${ref.to}" is not a successful deploy of "${ref.stack}": its history lists them.`,
         });
     }
-    const trigger = { kind: "rollback" as const, detail: `to ${target.id}${detail === undefined ? "" : `, ${detail}`}`.slice(0, 300) };
+    const trigger = { kind: "rollback" as const, by, detail: `to ${target.id}${detail === undefined ? "" : `, ${detail}`}`.slice(0, 300) };
     return { repo: ref.repo, stack: ref.stack, commit: target.commit, ref: target.ref, pins: target.digests, trigger };
 };
 
 // `to` at what `from` runs: its commit and its images by digest.
-const promoteRequest = async (book: RecordBook, repo: string, from: string, to: string, detail?: string): Promise<EnqueueRequest> => {
+const promoteRequest = async (book: RecordBook, repo: string, from: string, to: string, detail?: string, by?: DeployBy): Promise<EnqueueRequest> => {
     const source = await lastGood(book, repo, from);
     if (source === undefined) {
         throw new ORPCError("CONFLICT", { message: `"${from}" has no successful deploy to promote: deploy it first.` });
     }
-    const trigger = { kind: "promote" as const, detail: `from ${from} (${source.id})${detail === undefined ? "" : `, ${detail}`}`.slice(0, 300) };
+    const trigger = { kind: "promote" as const, by, detail: `from ${from} (${source.id})${detail === undefined ? "" : `, ${detail}`}`.slice(0, 300) };
     return { repo, stack: to, commit: source.commit, ref: source.ref, pins: source.digests, trigger };
 };
 
@@ -238,8 +238,8 @@ export const createDeploysEngine = (deps: EngineDeps): DeploysEngine => {
         settled: (id, signal) => settledIn(book, id, signal),
         records: () => deps.store.all(),
         history: async (ref, limit = 50) => (await stackRecords(book, ref)).toSorted(newestFirst).slice(0, limit),
-        rollback: async (ref, detail) => enqueue(await rollbackRequest(book, ref, detail)),
-        promote: async (repo, from, to, detail) => enqueue(await promoteRequest(book, repo, from, to, detail)),
+        rollback: async (ref, detail, by) => enqueue(await rollbackRequest(book, ref, detail, by)),
+        promote: async (repo, from, to, detail, by) => enqueue(await promoteRequest(book, repo, from, to, detail, by)),
         onDeployRecord: (listener) => {
             book.listeners.add(listener);
             return () => void book.listeners.delete(listener);

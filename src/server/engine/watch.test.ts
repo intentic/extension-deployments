@@ -98,6 +98,7 @@ describe("CI", () => {
         await eventually(async () => (await engine.records()).filter((record) => record.outcome === "succeeded").length === 2);
 
         const records = await engine.records();
+        expect(records.every((record) => record.trigger.by === undefined)).toBe(true);
         expect(records.map((record) => [record.stack, record.trigger.kind, record.commit, record.ref]).toSorted()).toEqual([
             ["docs", "ci", head, "main"],
             ["web", "ci", head, "main"],
@@ -165,10 +166,12 @@ describe("CI", () => {
         await watch.start();
         expect(watch.feedOpen()).toBe(false);
 
-        const staged = await engine.settled((await engine.enqueue({ repo: "shop", stack: "staging", trigger: { kind: "manual" } })).id);
+        const staged = await engine.settled((await engine.enqueue({ repo: "shop", stack: "staging", trigger: { kind: "manual", by: "agent" } })).id);
         await eventually(async () => (await engine.records()).some((record) => record.stack === "production" && record.outcome === "succeeded"));
 
-        expect((await engine.records()).find((record) => record.stack === "production")).toMatchObject({
+        const production = (await engine.records()).find((record) => record.stack === "production");
+        expect(production?.trigger).not.toHaveProperty("by");
+        expect(production).toMatchObject({
             commit: head,
             pins: DIGESTS,
             trigger: { kind: "after", detail: `after staging (${staged.id})` },
@@ -198,6 +201,7 @@ describe("registry", () => {
         output = " Container web-1  Recreate\n Container web-1  Recreated\n Container web-1  Started\n";
         await watch.pass();
         const [registry] = (await engine.records()).filter((record) => record.trigger.kind === "registry");
+        expect(registry?.trigger).not.toHaveProperty("by");
         expect(registry).toMatchObject({ commit: first.commit, trigger: { kind: "registry", detail: "newer images behind its tags (pulled every 5m)" } });
         expect(imagesMoved(" Container web-1  Running\n")).toBe(false);
         expect(imagesMoved(" Container web-2  Created\n")).toBe(true);
@@ -271,6 +275,7 @@ describe("the monitor", () => {
     test("a stack's state reads off its containers", () => {
         expect(stackHealthOf(undefined)).toBe("missing");
         expect(stackHealthOf(listed("web", [service("running"), service("exited", { status: "Exited (0) 1 minute ago" })]))).toBe("running");
+        expect(stackHealthOf(listed("web", [service("running"), service("exited", { status: "Exited (0) 7 days ago", restart: "always" })]))).toBe("unhealthy");
         expect(stackHealthOf(listed("web", [service("running"), service("exited")]))).toBe("unhealthy");
         expect(stackHealthOf(listed("web", [service("restarting")]))).toBe("restarting");
         expect(stackHealthOf(listed("web", [service("exited")]))).toBe("stopped");
@@ -317,6 +322,7 @@ describe("secrets changed under a running stack", () => {
         await watch.pass();
 
         const again = (await engine.records()).filter((record) => record.trigger.kind === "secret-change");
+        expect(again[0]?.trigger).not.toHaveProperty("by");
         expect(again).toHaveLength(1);
         expect(again[0]).toMatchObject({ commit: first.commit, outcome: "succeeded", secretMarks: { API_TOKEN: "mark-API_TOKEN-2" }, trigger: { detail: "API_TOKEN changed in the secret store" } });
         // The new deploy runs the new value: nothing reads as changed any more.

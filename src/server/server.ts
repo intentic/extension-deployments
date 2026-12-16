@@ -3,12 +3,14 @@ import type { ExtensionServerApi, ExtensionServerContext, ServerActivation } fro
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { implement, ORPCError } from "@orpc/server";
 import { type DeployResource, deviceConnection } from "../contract.js";
-import { pressedByOf, startAgentTurn } from "./agent-turn.js";
+import type { DeployBy } from "../deploysWire.js";
+import { type AgentTurnRequest, pressedByOf, selectedLogs, startAgentTurn, startBoardAgent } from "./agent-turn.js";
 import { deploymentsContract } from "./contract.js";
 import { deviceBoard } from "./device-board.js";
 import { daemonDevices } from "./device-daemon.js";
 import { deviceOperations } from "./device-operations.js";
 import { backendDeploys } from "./engine/index.js";
+import { recordsSince } from "./engine/records.js";
 import { discoverRepoDirs, readFileOrUndefined } from "./discover.js";
 import { type FetchFn, komodoClient, type KomodoConnection } from "./komodo-client.js";
 import { HostStackConflict, planHostStack, runFromHostFolder } from "./komodo-host-stack.js";
@@ -82,7 +84,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
     let boardOrigin: string | undefined;
     const deploys = backendDeploys(api, lifetime.signal, () => boardOrigin);
     // The managed environments as the board and the agent's tools reach them: the engine's own calls.
-    const environments: EnvironmentsService = {
+    const environmentsFor = (by: DeployBy): EnvironmentsService => ({
         environments: () => deploys.environments(),
         history: (ref, limit) => deploys.engine.history(ref, limit),
         deploy: (request) =>
@@ -90,23 +92,23 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
                 repo: request.repo,
                 stack: request.stack,
                 commit: request.commit,
-                trigger: { kind: "manual", ...(request.reason === undefined ? {} : { detail: request.reason.slice(0, 300) }) },
+                trigger: { kind: "manual", by, ...(request.reason === undefined ? {} : { detail: request.reason.slice(0, 300) }) },
             }),
-        rollback: (request) => deploys.engine.rollback({ repo: request.repo, stack: request.stack, to: request.to }, request.reason),
-        promote: (request) => deploys.engine.promote(request.repo, request.from, request.to, request.reason),
+        rollback: (request) => deploys.engine.rollback({ repo: request.repo, stack: request.stack, to: request.to }, request.reason, by),
+        promote: (request) => deploys.engine.promote(request.repo, request.from, request.to, request.reason, by),
         settled: (id, signal) => deploys.engine.settled(id, signal),
-    };
+    });
+    const environments = environmentsFor("person");
+    const turns = { store, startAgent: (request: AgentTurnRequest) => startAgentTurn(api, request), log: api.log };
     // Recovery and the watch start once activation answers; deactivation waits for them.
     const started = deploys.start().catch((error: unknown) => api.log(`deploys: the engine did not start: ${errorMessage(error)}`));
     const board = deviceBoard({
         daemon: devices,
-        store,
+        ...turns,
         memory: fileNativeStore(nativeStorePath(api.stateDir), legacyNativeStorePath(api.workspaceRoot)),
         operations: deviceOperations(),
         scan,
         repoDirs,
-        startAgent: (request) => startAgentTurn(api, request),
-        log: api.log,
     });
 
     // Resolved per call so a rotated key applies immediately. Kind and provider are re-checked here, since the route
@@ -149,12 +151,10 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
         overview: i.overview.handler(async ({ input }) => {
             const connection = await connect(input.capability);
             const client = komodoClient(connection, fetchFn);
-            const seenAt = await store.seenAt(input.capability);
-            const seen = seenAt === undefined ? {} : { seenAt };
             // Computed outside the try, so it survives an unreachable Komodo (with no suggestions, since there are no
             // stack names to draw from): a repo with nothing linked yet is exactly when the owner needs to see this
             // section most.
-            const links = await store.links(input.capability);
+            const { links, ...rememberedBoard } = await store.overview(input.capability, Date.now());
             const dirs = await repoDirs();
             try {
                 // One fan-out: five independent reads in parallel, so one slow call bounds the response, not the sum.
@@ -181,7 +181,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
                     ],
                     servers: servers.map((item) => serverEntry(connection.baseUrl, item)),
                     alerts: deployAlerts(alerts),
-                    ...seen,
+                    ...rememberedBoard,
                 };
             } catch (error) {
                 // Degrades, doesn't throw: an unreachable Komodo can only say so by still rendering the view.
@@ -195,7 +195,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
                     resources: [],
                     servers: [],
                     alerts: [],
-                    ...seen,
+                    ...rememberedBoard,
                 };
             }
         }),
@@ -252,13 +252,13 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
             const tail = plainText(`${log.stdout}\n${log.stderr}`).trim().slice(-FIX_LOG_BYTES);
             const where = resource.server === undefined ? "" : ` on ${resource.server}`;
             const prompt = [
+                ...selectedLogs(input.lines),
                 `The Komodo ${input.kind} "${resource.name}"${where} is ${resource.state}${resource.status === undefined ? "" : ` (${resource.status})`}. Investigate and fix it.`,
                 `Its image is ${resource.image ?? "not recorded"}. Komodo is at ${connection.baseUrl} and you have it as a capability: use it to read state and logs, and to redeploy once you have a fix.`,
                 `Find the cause in this workspace's source where it is a code or config problem, fix it there, and say plainly when the cause is outside the workspace (a bad env var, a full disk, an unreachable dependency) rather than inventing a code change. You are in an isolated worktree: commit your fix and it goes through review.`,
                 ...(tail !== "" ? [`--- container log tail ---\n${tail}`] : []),
             ].join("\n\n");
-            return startAgentTurn(api, {
-                kind: "deploy-fix",
+            return startBoardAgent(turns, input.capability, "fix", {
                 name: resource.name,
                 title: `Fix deployment: ${resource.name}`,
                 prompt,
@@ -274,6 +274,11 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
             return { ok: true as const };
         }),
         deviceLogs: i.deviceLogs.handler(({ input }) => board.logs(input.device, input.id)),
+        deviceStats: i.deviceStats.handler(({ input }) => board.stats(input.device, input.stack)),
+        deviceConfig: i.deviceConfig.handler(({ input }) => board.config(input.device, input.stack)),
+        deviceFiles: i.deviceFiles.handler(({ input }) => board.files(input.device, input.stack, input.service, input.path)),
+        deviceFile: i.deviceFile.handler(({ input }) => board.file(input.device, input.stack, input.service, input.path)),
+        deviceDiff: i.deviceDiff.handler(({ input }) => board.diff(input.device, input.stack, input.service)),
         // A managed environment's stack is fixed and shipped through its repository's manifest, not as a plain stack.
         deviceFix: i.deviceFix.handler(async ({ input, context }) => {
             const managed = await deploys
@@ -281,7 +286,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
                 .then((read) => read.environments.find((environment) => environment.deviceId === input.device && environment.stack === input.id)?.repo)
                 // allow(silent-catch): a workspace whose manifests cannot be read now has no managed stack to point the fix at
                 .catch(() => undefined);
-            return board.fix(input.device, input.id, input.pick, managed, pressedByOf(api, context.request));
+            return board.fix(input.device, input.id, input.pick, managed, pressedByOf(api, context.request), input.lines);
         }),
         deviceSeen: i.deviceSeen.handler(async ({ input }) => {
             const at = Date.now();
@@ -304,6 +309,10 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
         environmentHistory: i.environmentHistory.handler(async ({ input }) => ({
             records: [...(await deploys.engine.history({ repo: input.repo, stack: input.stack }, input.limit))],
         })),
+        environmentRecords: i.environmentRecords.handler(async ({ input }) => ({
+            records: recordsSince(await deploys.engine.records(), input.since, input.limit),
+        })),
+        pipelines: i.pipelines.handler(() => upstream(deploys.pipelines())),
         environmentDeploy: i.environmentDeploy.handler(async ({ input }) => ({
             record: await environments.deploy({ repo: input.repo, stack: input.stack, reason: BOARD }),
         })),
@@ -316,7 +325,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
     });
 
     // The agent's `deployments` server (tools.ts): what lets a fix turn deploy its fix.
-    api.tools.serve(() => deploymentTools({ board, daemon: devices, environments, store, scan, repoDirs, lifetime: lifetime.signal }));
+    api.tools.serve(() => deploymentTools({ board, daemon: devices, environments: environmentsFor("agent"), store, scan, repoDirs, lifetime: lifetime.signal }));
 
     const handler = new OpenAPIHandler(router);
     api.routes.mount(async (request) => {

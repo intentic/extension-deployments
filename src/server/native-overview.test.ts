@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DeployOverviewResponseSchema } from "../contract.js";
 import { incidents } from "../incidents.js";
-import { type DeviceStack, deviceResources, EMPTY_MEMORY, foldStates, sandboxesOf, stackState } from "./native-overview.js";
+import { type DeviceStack, deviceResources, deviceServer, DeviceStacksSchema, EMPTY_MEMORY, foldStates, sandboxesOf, stackState } from "./native-overview.js";
 
 const service = (name: string, state: string, status: string, health?: string) => ({
     service: name,
@@ -45,7 +45,50 @@ describe("stackState", () => {
     // `docker stop` leaves 137 or 143 as often as 0: a whole stack down is a level, never a breakage by itself.
     test("a whole stack down is stopped whatever its exit codes", () => {
         expect(stackState(stack("web", [service("api", "exited", "Exited (137) 1 minute ago")]))).toBe("stopped");
-        expect(stackState(stack("web", []))).toBe("unknown");
+        expect(stackState(stack("web", []))).toBe("stopped");
+    });
+
+    test.each([
+        ["running", "healthy", "up", "running"],
+        ["running", "starting", "starting", "deploying"],
+        ["running", "unhealthy", "failing", "unhealthy"],
+        ["dead", undefined, "failing", "unhealthy"],
+        ["restarting", undefined, "failing", "unhealthy"],
+        ["paused", undefined, "down", "unhealthy"],
+        ["created", undefined, "starting", "stopped"],
+        ["future", undefined, "unknown", "stopped"],
+    ])("%s (%s) reads as %s on a %s stack", (state, health, expected, overall) => {
+        const [row] = deviceResources("z440", [stack("web", [service("api", state, "Docker status", health)])]);
+        expect(row?.services[0]?.state).toBe(expected);
+        expect(row?.state).toBe(overall);
+    });
+
+    test("a created service needs a running sibling for the stack to be deploying, and a failure still wins", () => {
+        const starting = [service("api", "created", "Created"), service("db", "running", "Up")];
+        expect(stackState(stack("web", starting))).toBe("deploying");
+        expect(stackState(stack("web", [...starting, service("worker", "dead", "Dead")]))).toBe("unhealthy");
+    });
+
+    test.each(["always", "unless-stopped", "no", "on-failure", undefined])("the staging game on z440, restart policy %s", (restart) => {
+        const game = { ...service("game", "exited", "Exited (0) 7 days ago"), restart };
+        const [beside, alone] = deviceResources("z440", [
+            stack("staging", [game, service("web", "running", "Up 7 days"), service("db", "running", "Up 7 days")]),
+            stack("stopped", [game]),
+        ]);
+        const longRunning = restart === "always" || restart === "unless-stopped";
+        expect(beside?.services[0]).toMatchObject({ state: longRunning ? "down" : "done", exitCode: 0 });
+        expect(beside?.state).toBe(longRunning ? "unhealthy" : "running");
+        expect(beside?.status).toBe(longRunning ? "game: Exited (0) 7 days ago" : "running(2)");
+        expect(alone?.services[0]?.state).toBe(longRunning ? "stopped" : "done");
+        expect(alone?.state).toBe("stopped");
+    });
+
+    test.each(["always", "unless-stopped", "no", "on-failure", undefined])("an explicit nonzero exit beside a running service overrides %s and status prose", (restart) => {
+        const game = { ...service("game", "exited", "Exited (0) 7 days ago"), restart, exitCode: 137 };
+        const [beside, alone] = deviceResources("z440", [stack("staging", [game, service("web", "running", "Up")]), stack("stopped", [game])]);
+        expect(beside?.services[0]).toMatchObject({ state: "failing", exitCode: 137 });
+        expect(beside?.state).toBe("unhealthy");
+        expect(alone?.services[0]?.state).toBe("stopped");
     });
 });
 
@@ -57,7 +100,31 @@ describe("deviceResources", () => {
         ]);
         expect(rows).toHaveLength(1);
         expect(rows[0]).toMatchObject({ kind: "stack", id: "web", name: "web", state: "running", server: "z440", image: "ghcr.io/acme/api:1", url: "" });
-        expect(rows[0]?.services).toEqual([{ name: "api", image: "ghcr.io/acme/api:1", updateAvailable: false }]);
+        expect(rows[0]?.services).toEqual([{ name: "api", container: "web-api-1", image: "ghcr.io/acme/api:1", updateAvailable: false, state: "up", status: "Up 2 hours" }]);
+        expect(rows[0]).toMatchObject({ managed: false, ownedElsewhere: false });
+    });
+
+    test("keeps Docker's details, only counting current starts toward the stack's newest one", () => {
+        const startedAt = "2026-12-01T10:00:00.123456789Z";
+        const finishedAt = "2026-12-02T18:00:00Z";
+        const ports = ["0.0.0.0:8080->80/tcp"];
+        const parsed = DeviceStacksSchema.parse({
+            root: "/srv",
+            stacks: [stack("web", [
+                { ...service("api", "running", "Up (healthy)", "healthy"), ports, restart: "always", startedAt, finishedAt },
+                { ...service("db", "running", "Up"), startedAt: "2026-11-30T12:00:00Z" },
+                { ...service("init", "exited", "Exited (1)"), exitCode: 0, startedAt, finishedAt },
+                { ...service("old", "exited", "Exited"), finishedAt: "0001-01-01T00:00:00Z" },
+                { ...service("other", "running", "Up", "future"), startedAt: "invalid" },
+            ], { managed: true, owner: { sandbox: "other", you: false } })],
+        });
+        const [row] = deviceResources("z440", parsed.stacks);
+        expect(row).toMatchObject({ managed: true, ownedElsewhere: true, since: Date.parse(startedAt) });
+        expect(row?.services[0]).toMatchObject({ since: Date.parse(startedAt), ports, restart: "always", health: "healthy" });
+        expect(row?.services[2]).toMatchObject({ since: Date.parse(finishedAt), state: "done", exitCode: 0 });
+        expect(row?.services[3]).not.toHaveProperty("since");
+        expect(row?.services[4]).not.toHaveProperty("health");
+        expect(row?.services[4]).not.toHaveProperty("since");
     });
 
     test("says the folder a stack runs from, and nothing when compose recorded none", () => {
@@ -70,14 +137,30 @@ describe("deviceResources", () => {
     });
 
     test("names what is wrong with which service in the status line", () => {
-        const [row] = deviceResources("z440", [stack("web", [service("api", "running", "Up 1 hour (unhealthy)", "unhealthy"), service("db", "running", "Up")])]);
-        expect(row?.status).toBe("api: unhealthy");
+        const [row] = deviceResources("z440", [stack("web", [
+            service("api", "running", "Up 1 hour (unhealthy)", "unhealthy"), service("db", "running", "Up"), service("jobs", "paused", "Paused"),
+        ])]);
+        expect(row?.status).toBe("api: Up 1 hour (unhealthy), jobs: Paused");
     });
 
     test("the rows parse as the board's own overview", () => {
         const resources = deviceResources("z440", [stack("web", [service("api", "running", "Up")])]);
         const parsed = DeployOverviewResponseSchema.parse({ source: "device", komodoUrl: "", reachable: true, resources, servers: [], alerts: [] });
         expect(parsed.operations).toEqual([]);
+        expect(parsed.agents).toEqual([]);
+    });
+});
+
+describe("deviceServer", () => {
+    test("uses Docker's measured volume, then the first measured volume, never a zero total", () => {
+        const memory = { totalBytes: 16, availableBytes: 5 };
+        const data = { path: "/srv", totalBytes: 200, freeBytes: 10 };
+        const docker = { role: "docker", path: "/var/lib/docker", totalBytes: 400, freeBytes: 100 };
+        expect(deviceServer("rog", true, { memory, disks: [data, docker] })).toMatchObject({
+            memTotalBytes: 16, memUsedBytes: 11, memPercent: 69, diskTotalBytes: 400, diskUsedBytes: 300, diskPercent: 75,
+        });
+        expect(deviceServer("rog", true, { memory, disks: [data] }).diskPercent).toBe(95);
+        expect(deviceServer("rog", true, { memory: { totalBytes: 0, availableBytes: 0 }, disks: [{ ...docker, totalBytes: 0 }] })).toEqual(deviceServer("rog", true));
     });
 });
 
@@ -131,7 +214,8 @@ describe("foldStates", () => {
         expect(still.alerts).toHaveLength(1);
         const back = foldStates(still, "z440", [row("web", "running")], 4000);
         expect(incidents(back.alerts)).toEqual([]);
-        expect(back.alerts[0]?.resolved).toBe(true);
+        expect(back.alerts[0]).toMatchObject({ resolved: true, resolvedAt: 4000 });
+        expect(foldStates(back, "z440", [row("web", "running")], 5000).alerts[0]?.resolvedAt).toBe(4000);
     });
 
     test("a running stack going down is news, unless this board stopped it", () => {
@@ -149,6 +233,6 @@ describe("foldStates", () => {
     test("a stack that disappeared resolves its alerts, and a broken one stopped is dealt with", () => {
         const broke = foldStates({ states: { web: "running", api: "running" }, alerts: [] }, "z440", [row("web", "unhealthy"), row("api", "unhealthy")], 1000);
         const after = foldStates(broke, "z440", [row("api", "stopped")], 2000);
-        expect(after.alerts.every((alert) => alert.resolved)).toBe(true);
+        expect(after.alerts.every((alert) => alert.resolved && alert.resolvedAt === 2000)).toBe(true);
     });
 });

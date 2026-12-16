@@ -1,4 +1,5 @@
 import type { ExtensionServerApi } from "@intentic/extension-api";
+import type { PipelinesResponse } from "../../contract.js";
 import type { DeployEnvironmentsWire } from "../../deploysWire.js";
 import { daemonDeploys, type DeploysDaemon } from "./daemon.js";
 import { type JsonDoc, stateDoc } from "./doc.js";
@@ -6,6 +7,7 @@ import { createDeploysEngine, type DeploysEngine } from "./engine.js";
 import { deployEnvironments } from "./environments.js";
 import { fetchRemote, type Git, runGit } from "./git.js";
 import type { Logger } from "./lanes.js";
+import { deployPipelines } from "./pipelines.js";
 import { deploysStore, type RecordsFile, RECORDS_PATH, RecordsFileSchema } from "./records.js";
 import { createDeployWatch, type DeployWatch } from "./watch.js";
 import { DeployWatchFileSchema, type DeployWatchStore, emptyWatch, WATCH_PATH } from "./watch-store.js";
@@ -20,6 +22,7 @@ export interface Deploys {
     readonly watch: DeployWatch;
     readonly daemon: DeploysDaemon;
     readonly environments: () => Promise<DeployEnvironmentsWire>;
+    readonly pipelines: () => Promise<PipelinesResponse>;
     readonly start: () => Promise<void>;
     readonly stop: () => Promise<void>;
 }
@@ -65,11 +68,13 @@ export const createDeploys = (options: DeploysOptions): Deploys => {
         ...(options.everyMs === undefined ? {} : { everyMs: options.everyMs }),
         ...(options.feedBackoff === undefined ? {} : { feedBackoff: options.feedBackoff }),
     });
+    const board = { root: options.root, daemon: options.daemon, engine, git };
     return {
         engine,
         watch,
         daemon: options.daemon,
-        environments: () => deployEnvironments({ root: options.root, daemon: options.daemon, engine, git }),
+        environments: () => deployEnvironments(board),
+        pipelines: () => deployPipelines(board),
         start: async () => {
             // The watch first: its record listeners hear the deploys the recovery ends, so the forge is told of them.
             await watch.start();

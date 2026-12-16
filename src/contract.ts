@@ -1,6 +1,6 @@
 import { AgentRunPickSchema } from "@intentic/sandbox-contract";
 import { z } from "zod";
-import { DeployEnvironmentWireSchema, DeployRecordWireSchema, ManifestErrorWireSchema } from "./deploysWire";
+import { DeployBySchema, DeployEnvironmentWireSchema, DeployRecordWireSchema, ManifestErrorWireSchema } from "./deploysWire";
 
 // The deployments extension's own wire shapes, shared by its UI and server halves, used by nobody else. Zod only lives
 // here: the UI half imports it and must not pull the oRPC contract into the web bundle. Route table for these shapes is
@@ -17,12 +17,35 @@ export type DeployState = z.infer<typeof DeployStateSchema>;
 // Stack and deployment share one row type: an operator scanning for what's down wants one list, not two.
 const DeployResourceKindSchema = z.enum(["deployment", "stack"]);
 
-// One service inside a stack; rides Komodo's ListStacks response, so expanding a stack needs no extra fetch.
+// How one service is doing, in the stack's context (the backend decides, since it sees the siblings and the restart
+// policy): `up` runs; `starting` waits on its healthcheck or was only created; `failing` is a failing healthcheck, a
+// crash loop, a dead container or a crash beside running siblings; `down` should run (a long-running service whose
+// siblings run) and does not; `stopped` is down with its whole stack; `done` is a one-off (a migration, a seed) that
+// finished; `unknown` is a state this version cannot place.
+export const DeployServiceStateSchema = z.enum(["up", "starting", "failing", "down", "stopped", "done", "unknown"]).catch("unknown");
+export type DeployServiceState = z.infer<typeof DeployServiceStateSchema>;
+
+// One service inside a stack; rides Komodo's ListStacks response, so expanding a stack needs no extra fetch. Every field
+// after `updateAvailable` came with the estate map (2026-12-16) and is optional, so an older backend still parses.
 const DeployServiceSchema = z.object({
     name: z.string(),
     image: z.string(),
     updateAvailable: z.boolean(),
+    state: DeployServiceStateSchema.optional(),
+    // Docker's status prose ("Up 3 hours (healthy)", "Exited (0) 7 days ago"), passed through.
+    status: z.string().optional(),
+    health: z.enum(["healthy", "unhealthy", "starting"]).optional(),
+    // The container's own name: what a shell, its files and its stats address.
+    container: z.string().optional(),
+    // Published ports as Docker prints them, one per mapping ("0.0.0.0:8080->80/tcp").
+    ports: z.array(z.string()).optional(),
+    // The restart policy (`no`, `always`, `unless-stopped`, `on-failure`), when the computer's agent reports it.
+    restart: z.string().optional(),
+    // Epoch ms: up since, while it runs; stopped at, once it does not.
+    since: z.number().optional(),
+    exitCode: z.number().optional(),
 });
+export type DeployService = z.infer<typeof DeployServiceSchema>;
 
 export const DeployResourceSchema = z.object({
     kind: DeployResourceKindSchema,
@@ -42,6 +65,12 @@ export const DeployResourceSchema = z.object({
     updateAvailable: z.boolean(),
     // Stacks only; empty when the stack has nothing deployed yet.
     services: z.array(DeployServiceSchema),
+    // Device boards: deployed by Intentic into the computer's stacks folder, rather than started there by hand.
+    managed: z.boolean().optional(),
+    // Device boards: deployed from ANOTHER sandbox, which alone may drive it; this board only reads it.
+    ownedElsewhere: z.boolean().optional(),
+    // Epoch ms the stack's newest running service started: "up 4h" on its plate.
+    since: z.number().optional(),
     // Deep link into Komodo's own UI for this resource, rather than reimplementing it here.
     url: z.string(),
 });
@@ -58,6 +87,12 @@ export const DeployServerSchema = z.object({
     cpuPercent: z.number().optional(),
     memPercent: z.number().optional(),
     diskPercent: z.number().optional(),
+    // Device boards (2026-12-16): the computer's room in bytes, from its agent's host stats, so a meter can say
+    // "18 of 64 GB" and cut memory per stack; Komodo reports percents only.
+    memTotalBytes: z.number().optional(),
+    memUsedBytes: z.number().optional(),
+    diskTotalBytes: z.number().optional(),
+    diskUsedBytes: z.number().optional(),
     url: z.string(),
 });
 export type DeployServer = z.infer<typeof DeployServerSchema>;
@@ -69,6 +104,8 @@ export const DeployAlertSchema = z.object({
     level: z.enum(["ok", "warning", "critical"]),
     // Komodo closes an alert once the condition clears; a resolved container-state alert is the recovery.
     resolved: z.boolean(),
+    // Epoch ms the incident closed, when known. Legacy alerts keep their original resolution flag alone.
+    resolvedAt: z.number().optional(),
     // Epoch ms the alert opened; compared against seenAt so ongoing trouble in one alert doesn't re-badge.
     ts: z.number(),
     // Resource the alert is about, when the variant names one, and the host it runs on.
@@ -109,6 +146,15 @@ export const DeployLinkParamSchema = z.object({
     stack: z.string(),
 });
 
+// A conversation this connection's board started in the last two hours. Its id opens the turn even after it ends.
+export const DeployAgentSchema = z.object({
+    stack: z.string(),
+    conversationId: z.string(),
+    kind: z.enum(["fix", "environment"]),
+    startedAt: z.number(),
+});
+export type DeployAgent = z.infer<typeof DeployAgentSchema>;
+
 // Fields added after this route shipped are optional or defaulted, never required, since browser and daemon can be on
 // different commits. Default when the view renders fine without it; optional when absence itself is meaningful.
 export const DeployOverviewResponseSchema = z.object({
@@ -131,6 +177,7 @@ export const DeployOverviewResponseSchema = z.object({
     servers: z.array(DeployServerSchema),
     // Newest first, resolved and unresolved both; the badge reads only the unresolved half.
     alerts: z.array(DeployAlertSchema),
+    agents: z.array(DeployAgentSchema).default([]),
     // Last time the owner opened this connection's view, so the rail needs no second call; absent = never opened.
     seenAt: z.number().optional(),
     // Device boards only: what this board started on that computer and how each ended, newest first. An action there
@@ -166,8 +213,9 @@ export const DeployLogsParamSchema = z.object({
     id: z.string(),
 });
 
-// Adds which model to run on, when the reader used the caret; absent falls back to the usual agent-run list.
-export const DeployFixParamSchema = DeployLogsParamSchema.extend({ pick: AgentRunPickSchema });
+// Adds which model to run on, when the reader used the caret; absent falls back to the usual agent-run list. `lines`
+// (2026-12-16) are log lines the reader picked: the agent is asked about them first, the stack's tail still beside them.
+export const DeployFixParamSchema = DeployLogsParamSchema.extend({ pick: AgentRunPickSchema, lines: z.string().max(20_000).optional() });
 
 // Komodo returns both channels; the view renders them together, newest at the bottom, like a terminal.
 export const DeployLogsResponseSchema = z.object({ stdout: z.string(), stderr: z.string() });
@@ -189,6 +237,8 @@ export const DeploySeenResponseSchema = z.object({ seenAt: z.number() });
 // One action a device board started: a deploy of a repo, or an op on a stack. `finishedAt` absent is still running.
 export const DeployOperationSchema = z.object({
     stack: z.string(),
+    // Plain compose deploys have an operation here instead of a managed record's trigger.
+    by: DeployBySchema.optional(),
     // `deploy`, or the stack op it ran (`up`, `pull`, `restart`, `start`, `stop`).
     action: z.string(),
     // The workspace repo a deploy packed.
@@ -317,3 +367,109 @@ export const EnvironmentRollbackParamSchema = EnvironmentDeployParamSchema.exten
 export const EnvironmentPromoteParamSchema = z.object({ repo: z.string().min(1).max(500), from: z.string().min(1).max(63), to: z.string().min(1).max(63) });
 export const EnvironmentAnswerSchema = z.object({ record: DeployRecordWireSchema });
 export type EnvironmentAnswer = z.infer<typeof EnvironmentAnswerSchema>;
+
+// INSIDE ONE STACK ON A COMPUTER (2026-12-16): what the estate map's inspector reads of a stack it has open, through the
+// daemon's `/system/devices/{id}/stacks/{name}/{stats,config,files,file,diff}` (the machine's `stacks-inspect` feature).
+// Every shape is loose where the daemon's is, so a newer field never drops a read. A computer whose agent predates the
+// feature answers a refusal that says so, which the inspector shows where the figures would be.
+export const DeviceStackParamSchema = z.object({ device: z.string().min(1), stack: StackNameSchema });
+// A service of the stack, by its compose name; the machine refuses one that is not the stack's.
+export const DeviceServiceParamSchema = DeviceStackParamSchema.extend({ service: z.string().min(1).max(200) });
+// An absolute path inside the container.
+const ContainerPathSchema = z
+    .string()
+    .min(1)
+    .max(4096)
+    .regex(/^\/[^\0]*$/u, "an absolute path inside the container");
+export const DeviceFilesParamSchema = DeviceServiceParamSchema.extend({ path: ContainerPathSchema });
+
+export const StackServiceStatsSchema = z.looseObject({
+    service: z.string(),
+    container: z.string(),
+    cpuPercent: z.number(),
+    memoryBytes: z.number(),
+    memoryLimitBytes: z.number().optional(),
+    netRxBytes: z.number().optional(),
+    netTxBytes: z.number().optional(),
+    blockReadBytes: z.number().optional(),
+    blockWriteBytes: z.number().optional(),
+    pids: z.number().optional(),
+});
+export type StackServiceStats = z.infer<typeof StackServiceStatsSchema>;
+// One sample of every running service of the stack; `at` is epoch ms on the computer's clock.
+export const StackStatsSchema = z.looseObject({ at: z.number(), services: z.array(StackServiceStatsSchema).default([]) });
+export type StackStats = z.infer<typeof StackStatsSchema>;
+
+// The compose files as they are on the computer (their `${VAR}` references unfilled), and the NAMES a `.env` beside
+// them sets: a value never leaves the computer through this read.
+export const StackConfigSchema = z.looseObject({
+    files: z.array(z.looseObject({ path: z.string(), text: z.string(), truncated: z.boolean().default(false) })).default([]),
+    env: z.array(z.looseObject({ path: z.string(), names: z.array(z.string()).default([]) })).default([]),
+});
+export type StackConfig = z.infer<typeof StackConfigSchema>;
+
+export const ContainerEntrySchema = z.looseObject({
+    name: z.string(),
+    kind: z.enum(["file", "dir", "link", "other"]).catch("other"),
+    size: z.number().optional(),
+    // Epoch ms.
+    modifiedAt: z.number().optional(),
+    // A link's target.
+    target: z.string().optional(),
+});
+export type ContainerEntry = z.infer<typeof ContainerEntrySchema>;
+export const StackFilesSchema = z.looseObject({
+    path: z.string(),
+    entries: z.array(ContainerEntrySchema).default([]),
+    // More entries than one answer carries; the first ones by name are here.
+    truncated: z.boolean().default(false),
+});
+export type StackFiles = z.infer<typeof StackFilesSchema>;
+export const StackFileSchema = z.looseObject({
+    path: z.string(),
+    size: z.number(),
+    binary: z.boolean(),
+    // Absent on a binary file.
+    text: z.string().optional(),
+    truncated: z.boolean().default(false),
+});
+export type StackFile = z.infer<typeof StackFileSchema>;
+// What the container changed against its image (`docker diff`): the files a running service wrote, deleted or changed.
+export const StackDiffSchema = z.looseObject({
+    changes: z.array(z.looseObject({ kind: z.enum(["added", "changed", "deleted"]).catch("changed"), path: z.string() })).default([]),
+    truncated: z.boolean().default(false),
+});
+export type StackDiff = z.infer<typeof StackDiffSchema>;
+
+// WHAT CHANGED, ACROSS THE ESTATE (2026-12-16): every managed deploy record that moved since `since` (epoch ms), every
+// stack and computer at once, for the estate map's tape. Newest first, at most `limit`.
+export const EnvironmentRecordsParamSchema = z.object({
+    since: z.coerce.number().int().nonnegative(),
+    limit: z.coerce.number().int().positive().max(2000).optional(),
+});
+export const EnvironmentRecordsResponseSchema = z.object({ records: z.array(DeployRecordWireSchema) });
+export type EnvironmentRecordsResponse = z.infer<typeof EnvironmentRecordsResponseSchema>;
+
+// WHERE A COMMIT TRAVELS (2026-12-16): each repository that declares stacks, as a line of stages from its HEAD, for the
+// Pipelines lens. A stage's `from` is the stage before it (the stack its `after` trigger names, else HEAD), `via` how a
+// commit gets there, and `behind` how many commits the stage before it has that this one does not run yet: what a
+// promotion (or the next deploy) would carry. Absent where git could not say (a commit not fetched, nothing deployed).
+export const PipelineStageSchema = z.object({
+    stack: z.string(),
+    device: z.string(),
+    deviceId: z.string().optional(),
+    commit: z.string().optional(),
+    from: z.string().optional(),
+    via: z.enum(["ci", "after", "registry", "manual"]),
+    behind: z.number().int().nonnegative().optional(),
+});
+export type PipelineStage = z.infer<typeof PipelineStageSchema>;
+export const PipelineSchema = z.object({
+    repo: z.string(),
+    // The repository's HEAD as the engine reads it: what a "Deploy HEAD" would carry.
+    head: z.object({ commit: z.string(), subject: z.string().optional(), at: z.number().optional() }).optional(),
+    stages: z.array(PipelineStageSchema),
+});
+export type Pipeline = z.infer<typeof PipelineSchema>;
+export const PipelinesResponseSchema = z.object({ pipelines: z.array(PipelineSchema).default([]) });
+export type PipelinesResponse = z.infer<typeof PipelinesResponseSchema>;

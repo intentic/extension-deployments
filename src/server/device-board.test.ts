@@ -19,7 +19,16 @@ const fakeDaemon = () => {
     const ops: [string, string, StackOp][] = [];
     const deploys: [string, string, string][] = [];
     let release: (answer: DeviceDeployed | Error) => void = () => {};
+    const unsupported = async (): Promise<never> => {
+        throw new Error("this agent predates inspection");
+    };
     const daemon: DeviceDaemon = {
+        hostStats: unsupported,
+        stats: unsupported,
+        config: unsupported,
+        files: unsupported,
+        file: unsupported,
+        diff: unsupported,
         stacks: async () => {
             if (stacks instanceof Error) {
                 throw stacks;
@@ -107,7 +116,7 @@ describe("deviceBoard", () => {
         await board.deploy("z440", "shop", "shop");
         expect(fake.deploys).toEqual([["z440", "shop", "shop"]]);
         const running = await board.overview("z440");
-        expect(running.operations).toMatchObject([{ stack: "shop", action: "deploy", repo: "shop" }]);
+        expect(running.operations).toMatchObject([{ stack: "shop", action: "deploy", repo: "shop", by: "person" }]);
         expect(running.operations[0]?.finishedAt).toBeUndefined();
 
         fake.finishDeploy({ stack: "shop", path: "/srv/shop", commit: "a".repeat(40), output: "Started" });
@@ -169,6 +178,18 @@ describe("deviceBoard", () => {
         expect(agents[0]?.prompt).toContain("/srv/shop");
         expect(agents[0]?.prompt).toContain("{{secret:NAME}}");
     });
+
+    test("conversations survive a backend restart and an unreachable computer, then expire after two hours", async () => {
+        let clock = 50;
+        const original = deviceBoard({ ...deps(), now: () => clock });
+        await original.environment("rog", "shop", "shop", undefined);
+        const restarted = deviceBoard({ ...deps(), now: () => clock });
+        fake.setStacks(new Error("offline"));
+        expect((await restarted.overview("rog")).agents).toEqual([{ stack: "shop", kind: "environment", conversationId: "c1", startedAt: 50 }]);
+        clock += 2 * 60 * 60_000 + 1;
+        expect((await restarted.overview("rog")).agents).toEqual([]);
+    });
+
     test("a managed environment's fix ships through its manifest, never a hand-written .env", async () => {
         fake.setStacks({
             root: "/srv",
