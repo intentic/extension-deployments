@@ -178,7 +178,9 @@
         "description": "Tells you when a computer your managed stacks run on runs short of disk or memory, and what is taking it. It changes nothing."
       }
     ],
-    "tools": {},
+    "tools": {
+      "onDemand": "deploy, promote and roll back environments and device stacks, and read their state and history."
+    },
     "views": [
       {
         "id": "deployments",
