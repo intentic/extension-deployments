@@ -1,11 +1,12 @@
 <!-- THE ESTATE AS ONE PICTURE (estate.ts says why): every computer with stacks as a frame, side by side, and the ones
      with nothing to draw (nothing deployed, unreachable, still reading) as a line of chips under them. Past six computers
      a frame is one line of squares, past forty a square per stack: less of each thing, not everything smaller. Beside an
-     open inspector it is the rail: the frames in their compact form, one under another. Frames keep their places when a
-     state changes; the strip above the map is what puts trouble first. -->
+     open inspector it is the rail: the frames in their compact form, one under another, the open stack's computer at full
+     strength and the others faded. Frames keep their places when a state changes; the strip above the map is what puts
+     trouble first. -->
 <script setup lang="ts">
 import { computed } from "vue";
-import { carrying, type Density, densityFor, type MachinePart, matches, type StackPart } from "../estate";
+import { carrying, type Density, densityFor, holds, type MachinePart, matches, type StackPart } from "../estate";
 import MachineFrame from "./MachineFrame.vue";
 
 const { machines, openKey, query, agents, rail } = defineProps<{
@@ -20,6 +21,8 @@ const emit = defineEmits<{ open: [part: StackPart]; retry: [connection: string];
 const drawn = computed(() => machines.filter(carrying));
 const quiet = computed(() => machines.filter((machine) => !carrying(machine)));
 const density = computed<Density>(() => (rail ? `frames` : densityFor(drawn.value.length)));
+// The computer the open stack is on; the rest are context beside it.
+const openMachine = computed(() => drawn.value.find((machine) => holds(machine, openKey))?.key);
 
 const quietWords = (machine: MachinePart): string => {
     if (machine.reading) {
@@ -60,6 +63,7 @@ const stacksOf = (machine: MachinePart): StackPart[] => [...machine.stacks, ...m
                 :query="query"
                 :agents="agents"
                 :compact="rail"
+                :recede="openMachine !== undefined && machine.key !== openMachine"
                 @open="(part) => emit(`open`, part)"
                 @retry="emit(`retry`, machine.connection)"
                 @devices="emit(`devices`)"

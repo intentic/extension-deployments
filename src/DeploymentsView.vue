@@ -43,6 +43,8 @@ import { actOn, deployRepo, linkRepo, useEstateBoards, useRecordsSince } from ".
 // 3. what changed, as a tape under the map
 // A plate opens its stack in the inspector beside the map, which folds to a rail; on a narrow pane the inspector takes
 // the page. What is open, which service, which tab, which lens and how far back the tape reaches are all in the URL.
+// The way back to every computer is said at the rail's head (in the inspector's on a narrow pane), and taken as well by
+// Esc, by pressing the open plate again, and by the browser's Back.
 
 const props = defineProps<{ connections?: readonly string[] }>();
 const api = host();
@@ -80,11 +82,39 @@ const tapeWindow = computed<TapeWindow>({
 const openPart = (part: StackPart | undefined): void => {
     api.route.setQuery({ open: part?.key, service: undefined, tab: undefined, lens: undefined, repo: undefined, stack: undefined }, { push: true });
 };
+// A press on the map toggles: the open plate pressed again closes it.
+const pressPart = (part: StackPart): void => openPart(part.key === openKey.value ? undefined : part);
 const setTab = (next: InspectorTab): void => api.route.setQuery({ tab: next === `logs` ? undefined : next });
 const setService = (next: string | undefined): void => api.route.setQuery({ service: next });
 
 const opened = computed(() => estate.value.stacks.find((part) => part.key === openKey.value));
 const openedMachine = computed(() => estate.value.machines.find((machine) => machine.key === opened.value?.machine));
+
+// Esc closes the open stack, unless it was meant for something else: a field being typed in, a dialog or menu that took
+// it first, anything outside this view that holds the focus. Read on the view's own document, which in a popped-out
+// panel is not this module's.
+const openFrame = ref<HTMLElement | null>(null);
+const closeOnEscape = (event: KeyboardEvent): void => {
+    const frame = openFrame.value;
+    if (event.key !== `Escape` || event.defaultPrevented || frame === null || openKey.value === undefined) {
+        return;
+    }
+    const target = event.target as HTMLElement | null;
+    const page = frame.ownerDocument;
+    const onPage = target === null || target === page.body || frame.contains(target);
+    const typing = target?.closest?.(`input, textarea, select, [contenteditable]:not([contenteditable="false"])`) != null;
+    if (!onPage || typing || page.querySelector(`[role="dialog"][aria-modal="true"]`) !== null) {
+        return;
+    }
+    openPart(undefined);
+};
+watch(openFrame, (frame, _old, onCleanup) => {
+    const page = frame?.ownerDocument;
+    if (page !== undefined) {
+        page.addEventListener(`keydown`, closeOnEscape);
+        onCleanup(() => page.removeEventListener(`keydown`, closeOnEscape));
+    }
+});
 
 // A link that names an environment (`?repo=&stack=`, what a forge's deployment links back to) opens it once it is read.
 const linked = computed<StackRefWire | undefined>(() => {
@@ -451,16 +481,20 @@ const openAgent = (conversationId: string): void => api.chat.openSession(convers
 
                 <!-- One stack open: the map folds to a rail beside it; on a narrow pane the inspector takes the page. -->
                 <!-- The container is its own element: a container query reads an ancestor, never the box it styles. -->
-                <div v-else-if="opened && openedMachine" class="@container min-w-0">
+                <div v-else-if="opened && openedMachine" ref="openFrame" class="@container min-w-0">
                     <div class="flex min-w-0 flex-col gap-6 @3xl:flex-row @3xl:items-start">
-                        <aside class="hidden min-w-0 @3xl:block @3xl:w-1/3">
+                        <aside class="hidden min-w-0 flex-col items-start gap-2 @3xl:flex @3xl:w-1/3">
+                            <Button label="All computers" size="small" tier="quiet" aria-keyshortcuts="Escape" v-tooltip.top="`Esc`" @click="openPart(undefined)">
+                                <template #icon><Icon name="arrow-left" /></template>
+                            </Button>
                             <EstateMap
+                                class="self-stretch"
                                 :machines="estate.machines"
                                 :open-key="openKey"
                                 :query="search"
                                 :agents="agentKeys"
                                 rail
-                                @open="openPart"
+                                @open="pressPart"
                                 @retry="(connection) => boards.refresh(connection)"
                                 @devices="api.navigate(`/devices`)"
                             />
@@ -504,7 +538,7 @@ const openAgent = (conversationId: string): void => api.chat.openSession(convers
                         :open-key="openKey"
                         :query="search"
                         :agents="agentKeys"
-                        @open="openPart"
+                        @open="pressPart"
                         @retry="(connection) => boards.refresh(connection)"
                         @devices="api.navigate(`/devices`)"
                     />

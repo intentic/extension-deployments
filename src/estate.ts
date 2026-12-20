@@ -350,6 +350,10 @@ export const estateOf = (input: {
 /** Frames with stacks to draw, and the rest (nothing deployed, unreachable, reading) as a line of chips. */
 export const carrying = (machine: MachinePart): boolean => machine.stacks.length > 0 || machine.resting.length > 0;
 
+/** Whether the stack a key names sits on this computer, folded or not: where the open stack is, beside the inspector. */
+export const holds = (machine: MachinePart, key: string | undefined): boolean =>
+    key !== undefined && (machine.stacks.some((part) => part.key === key) || machine.resting.some((part) => part.key === key));
+
 // ---- density --------------------------------------------------------------------------------------------------------
 
 /**

@@ -1,17 +1,20 @@
 <!-- ONE STACK AS A PLATE in its computer's frame: its name and what it runs (a commit and how long ago, else how long it
      has been up), its services as the segments of its edge, and only when something is wrong, what, in its ink. One
-     press opens it in the inspector. A plate in trouble is washed in its tone; the open one is ringed. -->
+     press opens it in the inspector, a second closes it. A plate in trouble is washed in its tone; the open one is
+     ringed, and its neighbours step back so it is the one the eye lands on. -->
 <script setup lang="ts">
 import { formatElapsed, Icon, timeAgo, toneInk } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { plateMeta, type StackPart } from "../estate";
 import ServiceBar from "./ServiceBar.vue";
 
-const { part, open, dim, agent, compact } = defineProps<{
+const { part, open, dim, quiet, agent, compact } = defineProps<{
     part: StackPart;
     open: boolean;
     /** Out of what the reader is looking for. */
     dim?: boolean;
+    /** Beside the open one, on the same computer: context, a step back until pointed at. */
+    quiet?: boolean;
     /** An agent this board started is on it. */
     agent?: boolean;
     /** The rail beside an open inspector: the name and the edge only. */
@@ -38,14 +41,25 @@ const wash = computed(() => {
     }
     return tone.value === `warning` ? `bg-warning/5 hover:bg-warning/10` : `bg-content/5 hover:bg-content/10`;
 });
+// How far it steps back, one rule so two reasons never stack two opacities: out of a search the most, beside the open
+// one less (and not at all once pointed at), stopped on purpose a touch.
+const fade = computed(() => {
+    if (dim) {
+        return `opacity-30`;
+    }
+    if (quiet) {
+        return `opacity-55 hover:opacity-100 focus-visible:opacity-100`;
+    }
+    return part.resting ? `opacity-70` : ``;
+});
 </script>
 
 <template>
     <button
         type="button"
         data-plate
-        class="flex w-full min-w-0 flex-col gap-1.5 rounded-lg text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        :class="[wash, compact ? `px-2 py-1.5` : `px-2.5 py-2`, dim ? `opacity-30` : ``]"
+        class="flex w-full min-w-0 flex-col gap-1.5 rounded-lg text-left transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        :class="[wash, fade, compact ? `px-2 py-1.5` : `px-2.5 py-2`]"
         :aria-pressed="open"
         :aria-label="part.name"
         @click="emit(`press`)"

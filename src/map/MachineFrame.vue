@@ -1,21 +1,24 @@
 <!-- ONE COMPUTER (or one of a Komodo's servers) AS A FRAME: its name and whether we could read it, its stacks as plates
      worst first, the ones stopped on purpose folded into one dashed plate, and its room at its foot. The rail form, beside
-     an open inspector, keeps the name and the plates' edges only. -->
+     an open inspector, keeps the name and the plates' edges only, and says where the open stack is: its computer at full
+     strength, the open plate lit among neighbours that step back, every other computer faded until pointed at. -->
 <script setup lang="ts">
 import { Button, Icon, toneInk } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
-import { type MachinePart, matches, type StackPart } from "../estate";
+import { holds, type MachinePart, matches, type StackPart } from "../estate";
 import { sandboxNote } from "../sandboxNote";
 import RoomMeter from "./RoomMeter.vue";
 import StackPlate from "./StackPlate.vue";
 
-const { machine, openKey, query, agents, compact } = defineProps<{
+const { machine, openKey, query, agents, compact, recede } = defineProps<{
     machine: MachinePart;
     openKey: string | undefined;
     query: string;
     /** Stack keys an agent this board started is on. */
     agents: ReadonlySet<string>;
     compact?: boolean;
+    /** Another computer holds the open stack: this one is context, faded until pointed at. */
+    recede?: boolean;
 }>();
 const emit = defineEmits<{ open: [part: StackPart]; retry: []; devices: [] }>();
 
@@ -30,10 +33,17 @@ const sandboxes = computed(() => machine.sandboxes?.length ?? 0);
 // Which sandboxes, named, on hover: a stack named like one (a repository's dev database) otherwise reads as it stopped.
 const sandboxWords = computed(() => sandboxNote(machine.name, machine.sandboxes)?.description);
 const dim = (part: StackPart): boolean => !matches(part, machine.name, query);
+// This computer holds the open stack: the others on it are its neighbours.
+const holdsOpen = computed(() => holds(machine, openKey));
+const quiet = (part: StackPart): boolean => holdsOpen.value && part.key !== openKey;
 </script>
 
 <template>
-    <section class="ui-card flex min-w-0 flex-col" :class="compact ? `gap-1.5 p-2` : `gap-2.5`" :aria-label="machine.name">
+    <section
+        class="ui-card flex min-w-0 flex-col transition-opacity duration-150"
+        :class="[compact ? `gap-1.5 p-2` : `gap-2.5`, recede ? `opacity-40 hover:opacity-100 focus-within:opacity-100` : ``]"
+        :aria-label="machine.name"
+    >
         <header class="flex min-w-0 items-center gap-2">
             <span class="size-1.5 shrink-0 rounded-full" :class="machine.reading ? `bg-line` : machine.reachable ? `bg-success` : `bg-warning`" aria-hidden="true" />
             <h2 class="min-w-0 truncate font-medium text-content" :class="compact ? `text-xs` : `text-sm`">{{ machine.name }}</h2>
@@ -63,6 +73,7 @@ const dim = (part: StackPart): boolean => !matches(part, machine.name, query);
                 :part="part"
                 :open="part.key === openKey"
                 :dim="dim(part)"
+                :quiet="quiet(part)"
                 :agent="agents.has(part.key)"
                 :compact="compact"
                 @press="emit(`open`, part)"
@@ -73,9 +84,9 @@ const dim = (part: StackPart): boolean => !matches(part, machine.name, query);
                 :part="part"
                 :open="part.key === openKey"
                 :dim="dim(part)"
+                :quiet="quiet(part)"
                 :agent="agents.has(part.key)"
                 :compact="compact"
-                class="opacity-70"
                 @press="emit(`open`, part)"
             />
             <button

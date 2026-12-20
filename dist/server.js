@@ -22766,7 +22766,7 @@ var deviceBoard = (deps) => {
 			...selectedLogs(lines),
 			`The Docker compose stack "${stack}" on the computer "${device}" is ${resource?.state ?? "unknown"}${resource?.status === void 0 ? "" : ` (${resource.status})`}. Investigate and fix it.`,
 			`It runs from ${found.workingDir ?? "a folder compose did not record"} on ${device}; ${files}. Reach ${device} with the devices tools: run_command there with \`docker compose -p ${stack} ps\`, \`logs\` and the like.`,
-			managed !== void 0 ? `It is a managed environment the workspace repository "${managed}" declares in .intentic/stacks.json. Read its deploys with the deployments server's environment_history tool (repo "${managed}", stack "${stack}"). Find the cause in that repository when it is a code or config problem, fix it and commit it, then redeploy with deploy_environment (repo "${managed}", stack "${stack}"). Say plainly when the cause is outside the workspace (a full disk, an unreachable dependency) rather than inventing a code change.` : repo === void 0 ? `It was not deployed from this workspace, so a fix is made on ${device} itself (its files, its .env) or said plainly when it is outside your reach.` : `It was deployed from the workspace repository "${repo}" (its committed HEAD). Find the cause there when it is a code or config problem, fix it and commit it, then redeploy with the deployments server's deploy_to_device tool (device "${device}", repo "${repo}", stack "${stack}"). Say plainly when the cause is outside the workspace (a missing variable in its .env, a full disk, an unreachable dependency) rather than inventing a code change.`,
+			managed !== void 0 ? `It is a deployment the workspace repository "${managed}" declares in .intentic/stacks.json. Read its deploys with the deployments server's environment_history tool (repo "${managed}", stack "${stack}"). Find the cause in that repository when it is a code or config problem, fix it and commit it, then redeploy with deploy_environment (repo "${managed}", stack "${stack}"). Say plainly when the cause is outside the workspace (a full disk, an unreachable dependency) rather than inventing a code change.` : repo === void 0 ? `It was not deployed from this workspace, so a fix is made on ${device} itself (its files, its .env) or said plainly when it is outside your reach.` : `It was deployed from the workspace repository "${repo}" (its committed HEAD). Find the cause there when it is a code or config problem, fix it and commit it, then redeploy with the deployments server's deploy_to_device tool (device "${device}", repo "${repo}", stack "${stack}"). Say plainly when the cause is outside the workspace (a missing variable in its .env, a full disk, an unreachable dependency) rather than inventing a code change.`,
 			managed !== void 0 ? `Never edit its .env on ${device}: the daemon renders it at each deploy from the secrets the owner granted the stack, and refuses to overwrite one changed by hand. A variable it lacks goes into the manifest's \`env\` (as \`{{secret:NAME}}\` for a secret), and a secret nobody stored is asked of the owner with \`secrets ask NAME --why "…"\`.` : `Never put a secret's value into the conversation: a variable it is missing goes into the .env beside its compose file on ${device}, written from the sandbox's stored secrets (a \`{{secret:NAME}}\` reference in the Bash tool, then \`devices copy\` to ${device}).`,
 			...tail === "" ? [] : [`--- stack log tail ---\n${tail}`]
 		].join("\n\n");
@@ -25780,7 +25780,7 @@ var deploymentTools = (deps) => {
 var environmentTools = (deps, run) => [
 	{
 		name: "environments",
-		description: "The managed environments: every Docker compose stack the workspace's repositories declare in their .intentic/stacks.json, which this sandbox deploys to the owner's computers itself, with secrets rendered from its store. Per stack: the computer, its state there, the commit it runs and since when, a deploy running or queued, the latest attempt's outcome and error, its triggers in words, secrets the owner has not granted it yet, secrets changed since it last deployed, and problems that stop it deploying. Also every stacks manifest that does not parse. Read this before deploy_environment.",
+		description: "The deployments (each an `environment` in these tools' names): every Docker compose stack the workspace's repositories declare in their .intentic/stacks.json, which this sandbox deploys to the owner's computers itself, with secrets rendered from its store. Per stack: the computer, its state there, the commit it runs and since when, a deploy running or queued, the latest attempt's outcome and error, its triggers in words, secrets the owner has not granted it yet, secrets changed since it last deployed, and problems that stop it deploying. Also every stacks manifest that does not parse. Read this before deploy_environment.",
 		effect: "read",
 		inputSchema: {
 			type: "object",
@@ -25808,7 +25808,7 @@ var environmentTools = (deps, run) => [
 	},
 	{
 		name: "deploy_environment",
-		description: "Deploy a managed environment (a stack its repository declares in .intentic/stacks.json) at a commit: the repository's COMMITTED HEAD as this workspace has it when none is named, so commit first. The sandbox fills the stack's secrets under the owner's grant, runs it on its computer, checks it comes up healthy and rolls it back by itself when the manifest says so. One deploy runs per stack; a newer one queued behind it replaces an older one still waiting. Refused, with the reason, when a secret it reads is not granted yet (ask the owner with `secrets grant-stack <repo> <stack> <device> NAME...`, which puts a card in front of them) or its computer cannot take it. Waits for the end by default and answers how it went, with compose's output on a failure.",
+		description: "Deploy one of the deployments (a stack its repository declares in .intentic/stacks.json) at a commit: the repository's COMMITTED HEAD as this workspace has it when none is named, so commit first. The sandbox fills the stack's secrets under the owner's grant, runs it on its computer, checks it comes up healthy and rolls it back by itself when the manifest says so. One deploy runs per stack; a newer one queued behind it replaces an older one still waiting. Refused, with the reason, when a secret it reads is not granted yet (ask the owner with `secrets grant-stack <repo> <stack> <device> NAME...`, which puts a card in front of them) or its computer cannot take it. Waits for the end by default and answers how it went, with compose's output on a failure.",
 		effect: "write",
 		inputSchema: {
 			type: "object",
@@ -25843,7 +25843,7 @@ var environmentTools = (deps, run) => [
 	},
 	{
 		name: "rollback_environment",
-		description: "Put a managed environment back on an earlier successful deploy: that deploy's commit, with its images pinned to the digests it ran. The successful deploy before the current one when no record is named; environment_history lists the records. Waits for the end by default.",
+		description: "Put a deployment back on an earlier successful deploy: that deploy's commit, with its images pinned to the digests it ran. The successful deploy before the current one when no record is named; environment_history lists the records. Waits for the end by default.",
 		effect: "write",
 		inputSchema: {
 			type: "object",
@@ -25872,7 +25872,7 @@ var environmentTools = (deps, run) => [
 	},
 	{
 		name: "promote_environment",
-		description: "Deploy one managed environment at exactly what another stack of the same repository runs now: its commit and its images by digest (staging, then production). Waits for the end by default.",
+		description: "Deploy one deployment at exactly what another stack of the same repository runs now: its commit and its images by digest (staging, then production). Waits for the end by default.",
 		effect: "write",
 		inputSchema: {
 			type: "object",
@@ -25910,7 +25910,7 @@ var environmentTools = (deps, run) => [
 	},
 	{
 		name: "environment_history",
-		description: "One managed environment's deploys, newest first: each record's id, commit, what started it, outcome, how long it took, its error, the end of compose's output for one that failed, and where the forge shows it. Read it to see why a deploy failed, or to pick a record to roll back to.",
+		description: "One deployment's deploys, newest first: each record's id, commit, what started it, outcome, how long it took, its error, the end of compose's output for one that failed, and where the forge shows it. Read it to see why a deploy failed, or to pick a record to roll back to.",
 		effect: "read",
 		inputSchema: {
 			type: "object",
