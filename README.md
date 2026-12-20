@@ -6,8 +6,9 @@ so it arrives only where someone reaches for it. Moved out of the monorepo at `i
 (`_extensions/deployments` there; this repository is where it lives now).
 
 What is actually running on the servers you own: read from a Komodo you already operate, or straight from a computer
-you paired with Intentic, with no Komodo at all; and the managed environments this extension deploys there, the stacks
-your repositories declare in `.intentic/stacks.json`.
+you paired with Intentic, with no Komodo at all; and the deployments this extension runs there, the stacks your
+repositories declare in `.intentic/stacks.json`. They were called managed environments until 2026-12-20, a word the
+sandbox's own Environment (its image and tools) already had; the tool names and the code keep `environment`.
 
 ## Responsibilities
 
@@ -19,7 +20,7 @@ your repositories declare in `.intentic/stacks.json`.
 - Notice incidents, keep their opening and recovery times and carry them to the rail as a badge.
 - Act on what is running: deploy, restart, start, stop, pull-and-deploy, and start an agent to fix a broken one. That
   agent runs as the **Deployment fixes** job the manifest declares (`contributes.modelRoles`, `deployment-fix`,
-  suggested High), which the owner puts on a model setup in Sandbox ▸ Agent ▸ Models; the sandbox's own table held it
+  suggested High), which the owner puts on a rung of the model ladder in Sandbox ▸ Agent ▸ Jobs; the sandbox's own table held it
   until 2026-11-26, under the same id. The turn starts as whoever pressed (`api.daemon.asCaller`), so a model they
   picked on the button's caret applies; without them the sandbox runs it on the job's setup, whatever it names
   (2026-12-14), which is why `engines` asks for 2.53.
@@ -34,7 +35,7 @@ your repositories declare in `.intentic/stacks.json`.
   repository deploys there too: its committed HEAD is packed in the sandbox, carried over the device link and
   started with `docker compose up -d --build`. A `.env` beside the stack on the computer is never sent or overwritten;
   "Set up its .env with the agent" starts a turn that fills it from stored secrets, through the secret gates a turn has.
-- Own the managed environments, policy and all: the compose stacks a repository declares in `.intentic/stacks.json`
+- Own the deployments, policy and all: the compose stacks a repository declares in `.intentic/stacks.json`
   (this extension owns that format). Its backend's DEPLOYS ENGINE reads the manifests with git, queues one deploy per
   stack at a time (a newer one replaces the one waiting), keeps the records and their history (50 per stack) in its
   state directory, recovers them on a restart, rolls a failed deploy back to the last good one with its images pinned,
@@ -51,7 +52,7 @@ your repositories declare in `.intentic/stacks.json`.
   `deploy_rolled_back`, `deploy_refused`, `stack_unhealthy`, `stack_recovered`, `secrets_changed`, `host_low_disk` and
   `host_low_memory`, dispatched from the backend, so the owner's automations hear deploys as they hear CI.
 - Give the agent a `deployments` tool server: `environments`, `deploy_environment`, `rollback_environment`,
-  `promote_environment` and `environment_history` for managed environments, and `deploy_targets`, `device_stacks` and
+  `promote_environment` and `environment_history` for the deployments, and `deploy_targets`, `device_stacks` and
   `deploy_to_device` for a repository without a stacks manifest, so a fix turn can redeploy its own fix.
 - Offer two automations on those `deploys` events, neither of which deploys: "Investigate a failed deploy or an
   unhealthy stack" and "Low disk or memory on a server". CI deploys by itself through a manifest's `ci` trigger, with no
@@ -194,7 +195,7 @@ declare nothing makes no daemon call at all, and the CI feed is open only while 
 that passed while the feed was down is caught up from `/ci/runs` when it opens again; CI deploys a commit to a stack at
 most once, and never one older than what the stack runs or waits on (ancestry read with git after a fetch).
 
-**Managed environments on a computer's frame.** A computer's frame shows the environments it runs as its stacks (and
+**Deployments on a computer's frame.** A computer's frame shows the deployments it runs as its stacks (and
 one of a computer that does not resolve gets a frame of its own, so its problem is seen somewhere), narrowed to the
 open project; the raw stack of the same name on that computer gives way to it, and a repository with a manifest is no longer offered as a plain
 compose deploy. A workspace whose repositories declare nothing sees no change at all.
