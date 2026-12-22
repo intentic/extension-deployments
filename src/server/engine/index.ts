@@ -1,6 +1,7 @@
 import type { ExtensionServerApi } from "@intentic/extension-api";
 import type { PipelinesResponse } from "../../contract.js";
 import type { DeployEnvironmentsWire } from "../../deploysWire.js";
+import type { StackLists } from "../stack-lists.js";
 import { daemonDeploys, type DeploysDaemon } from "./daemon.js";
 import { type JsonDoc, stateDoc } from "./doc.js";
 import { createDeploysEngine, type DeploysEngine } from "./engine.js";
@@ -88,10 +89,10 @@ export const createDeploys = (options: DeploysOptions): Deploys => {
 };
 
 // The backend's own: the files in its state directory, the daemon through its token, its log.
-export const backendDeploys = (api: ExtensionServerApi, lifetime: AbortSignal, publicUrl: () => string | undefined): Deploys =>
+export const backendDeploys = (api: ExtensionServerApi, lifetime: AbortSignal, publicUrl: () => string | undefined, lists: StackLists): Deploys =>
     createDeploys({
         root: api.workspaceRoot,
-        daemon: daemonDeploys((path, init) => api.daemon.request(path, init), lifetime),
+        daemon: daemonDeploys((path, init) => api.daemon.request(path, init), lifetime, lists),
         records: stateDoc<RecordsFile>(api, RECORDS_PATH, RecordsFileSchema, () => ({})),
         watchStore: stateDoc(api, WATCH_PATH, DeployWatchFileSchema, emptyWatch),
         logger: {

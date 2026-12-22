@@ -18,6 +18,7 @@ import { deployAlerts, deploymentResource, serverEntry, stackResource } from "./
 import { repoLinks } from "./komodo-repos.js";
 import { fileKomodoStore, komodoStorePath, legacyKomodoStorePath } from "./komodo-store.js";
 import { fileNativeStore, legacyNativeStorePath, nativeStorePath } from "./native-store.js";
+import { stackLists } from "./stack-lists.js";
 import { deploymentTools, type EnvironmentsService } from "./tools.js";
 import { plainText } from "@intentic/base/plain-text";
 
@@ -79,10 +80,12 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
     const store = fileKomodoStore(komodoStorePath(api.stateDir), legacyKomodoStorePath(api.workspaceRoot));
     const scan = { root: api.workspaceRoot, read: readFileOrUndefined };
     const repoDirs = () => discoverRepoDirs(api.workspaceRoot);
-    const devices = daemonDevices(api);
+    // The badge's reads and the monitor's are the same lists of the same computers.
+    const lists = stackLists();
+    const devices = daemonDevices(api, Date.now, lists);
     // The address the board was last opened at: the base of the link a forge's deployment points back to.
     let boardOrigin: string | undefined;
-    const deploys = backendDeploys(api, lifetime.signal, () => boardOrigin);
+    const deploys = backendDeploys(api, lifetime.signal, () => boardOrigin, lists);
     // The managed environments as the board and the agent's tools reach them: the engine's own calls.
     const environmentsFor = (by: DeployBy): EnvironmentsService => ({
         environments: () => deploys.environments(),

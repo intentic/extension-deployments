@@ -22568,6 +22568,29 @@ var foldStates = (memory, device, resources, at, quiet = /* @__PURE__ */ new Set
 	};
 };
 //#endregion
+//#region src/server/stack-lists.ts
+/** How old a list the badge takes may be: as long as its own poll, so what it shows is two minutes old at most. */
+var GLANCE_STACKS_MS = 6e4;
+var stackLists = (now = Date.now) => {
+	const held = /* @__PURE__ */ new Map();
+	return {
+		read: (device, maxAgeMs, ask) => {
+			const have = held.get(device);
+			if (have !== void 0 && now() - have.askedAt < maxAgeMs) return have.list;
+			const asked = {
+				askedAt: now(),
+				list: ask()
+			};
+			held.set(device, asked);
+			asked.list.catch(() => {
+				if (held.get(device) === asked) held.delete(device);
+			});
+			return asked.list;
+		},
+		changing: (device, change) => change.finally(() => held.delete(device))
+	};
+};
+//#endregion
 //#region src/server/device-daemon.ts
 var READ_DEADLINE_MS$1 = 6e4;
 var HOST_STATS_DEADLINE_MS = 3e3;
@@ -22591,7 +22614,7 @@ var refusalOf = (status, body) => {
 	return line === "" ? `the sandbox answered ${status}` : line.slice(0, 500);
 };
 var segment$1 = encodeURIComponent;
-var daemonDevices = (api, now = Date.now) => {
+var daemonDevices = (api, now = Date.now, lists = stackLists(now)) => {
 	const call = async (path, schema, deadlineMs, body) => {
 		const response = await api.daemon.request(path, {
 			method: body === void 0 ? "GET" : "POST",
@@ -22619,7 +22642,7 @@ var daemonDevices = (api, now = Date.now) => {
 	const base = (device) => `/system/devices/${segment$1(device)}/stacks`;
 	const project = (device, stack) => `${base(device)}/${segment$1(stack)}`;
 	return {
-		stacks: (device) => call(base(device), DeviceStacksSchema, READ_DEADLINE_MS$1),
+		stacks: (device, maxAgeMs = 0) => lists.read(device, maxAgeMs, () => call(base(device), DeviceStacksSchema, READ_DEADLINE_MS$1)),
 		hostStats: (device) => call(`/system/devices/${segment$1(device)}/host-stats`, HostStatsWireSchema, HOST_STATS_DEADLINE_MS),
 		stats: (device, stack) => call(`${project(device, stack)}/stats`, StackStatsSchema, READ_DEADLINE_MS$1),
 		config: (device, stack) => call(`${project(device, stack)}/config`, StackConfigSchema, READ_DEADLINE_MS$1),
@@ -22632,9 +22655,9 @@ var daemonDevices = (api, now = Date.now) => {
 			path
 		})}`, StackFileSchema, READ_DEADLINE_MS$1),
 		diff: (device, stack, service) => call(`${project(device, stack)}/diff?${new URLSearchParams({ service })}`, StackDiffSchema, READ_DEADLINE_MS$1),
-		op: async (device, stack, op) => (await call(`${project(device, stack)}/ops/${op}`, OpAnswerSchema$1, OP_DEADLINE_MS$1, {})).output,
+		op: async (device, stack, op) => (await lists.changing(device, call(`${project(device, stack)}/ops/${op}`, OpAnswerSchema$1, OP_DEADLINE_MS$1, {}))).output,
 		logs: async (device, stack, tail) => (await call(`${project(device, stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS$1)).text,
-		deploy: (device, stack, repo) => call(`${project(device, stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS$1, { repo }),
+		deploy: (device, stack, repo) => lists.changing(device, call(`${project(device, stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS$1, { repo })),
 		sandboxes: async (device, maxAgeMs) => sandboxesOf(device, await listed(maxAgeMs))
 	};
 };
@@ -22743,7 +22766,7 @@ var deviceBoard = (deps) => {
 		};
 		let listed;
 		try {
-			listed = await deps.daemon.stacks(device);
+			listed = await deps.daemon.stacks(device, glance ? GLANCE_STACKS_MS : 0);
 		} catch (error) {
 			const reason = errorMessage(error);
 			deps.log(`device board unreachable for "${device}": ${reason}`);
@@ -22964,7 +22987,7 @@ var stackOwner = (stack) => {
 	const parsed = StackOwnerWireSchema.safeParse(stack.owner);
 	return parsed.success ? parsed.data : void 0;
 };
-var daemonDeploys = (request, lifetime) => {
+var daemonDeploys = (request, lifetime, lists = stackLists()) => {
 	const call = async (path, schema, ms, body, signal) => readAnswer(await request(path, {
 		method: body === void 0 ? "GET" : "POST",
 		headers: { "content-type": "application/json" },
@@ -22974,18 +22997,18 @@ var daemonDeploys = (request, lifetime) => {
 	const device = (id) => `/system/devices/${segment(id)}`;
 	return {
 		devices: async () => (await call("/system/devices?held=true", DevicesWireSchema, READ_DEADLINE_MS)).devices,
-		stacks: (id) => call(`${device(id)}/stacks`, DeviceStacksSchema, READ_DEADLINE_MS),
-		op: async (id, name, op) => (await call(`${device(id)}/stacks/${segment(name)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
+		stacks: (id) => lists.read(id, 0, () => call(`${device(id)}/stacks`, DeviceStacksSchema, READ_DEADLINE_MS)),
+		op: async (id, name, op) => (await lists.changing(id, call(`${device(id)}/stacks/${segment(name)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {}))).output,
 		hostStats: (id) => call(`${device(id)}/host-stats`, HostStatsWireSchema, READ_DEADLINE_MS),
 		deployManaged: async (id, name, input, signal) => {
 			let response;
 			try {
-				response = await request(`${device(id)}/stacks/${segment(name)}/deploy-managed`, {
+				response = await lists.changing(id, request(`${device(id)}/stacks/${segment(name)}/deploy-managed`, {
 					method: "POST",
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify(input),
 					signal: deadline(DEPLOY_DEADLINE_MS, signal ?? lifetime)
-				});
+				}));
 			} catch (error) {
 				return {
 					kind: "lost",
@@ -25227,9 +25250,9 @@ var createDeploys = (options) => {
 		}
 	};
 };
-var backendDeploys = (api, lifetime, publicUrl) => createDeploys({
+var backendDeploys = (api, lifetime, publicUrl, lists) => createDeploys({
 	root: api.workspaceRoot,
-	daemon: daemonDeploys((path, init) => api.daemon.request(path, init), lifetime),
+	daemon: daemonDeploys((path, init) => api.daemon.request(path, init), lifetime, lists),
 	records: stateDoc(api, RECORDS_PATH, RecordsFileSchema, () => ({})),
 	watchStore: stateDoc(api, WATCH_PATH, DeployWatchFileSchema, emptyWatch),
 	logger: {
@@ -26122,9 +26145,10 @@ var activateServer = (api, _context, fetchFn = fetch) => {
 		read: readFileOrUndefined
 	};
 	const repoDirs = () => discoverRepoDirs(api.workspaceRoot);
-	const devices = daemonDevices(api);
+	const lists = stackLists();
+	const devices = daemonDevices(api, Date.now, lists);
 	let boardOrigin;
-	const deploys = backendDeploys(api, lifetime.signal, () => boardOrigin);
+	const deploys = backendDeploys(api, lifetime.signal, () => boardOrigin, lists);
 	const environmentsFor = (by) => ({
 		environments: () => deploys.environments(),
 		history: (ref, limit) => deploys.engine.history(ref, limit),

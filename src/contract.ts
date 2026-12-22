@@ -278,8 +278,9 @@ export const stackNameFor = (projectName: string): string => {
 };
 
 export const DeviceParamSchema = z.object({ device: z.string().min(1) });
-// `glance` is the rail badge's read, once a minute from every open window: the board whole, its sandbox count from a
-// listing the backend may have read minutes ago (server/device-daemon.ts).
+// `glance` is the rail badge's read, once a minute from every open window: the board whole, its stacks from a list read
+// within the last minute (server/stack-lists.ts), its sandbox count from one that may be minutes old
+// (server/device-daemon.ts).
 export const DeviceOverviewParamSchema = DeviceParamSchema.extend({ glance: z.stringbool().optional() });
 
 // Deploys a workspace repo's COMMITTED tree to the device as a stack of this name (created, or replaced in place).

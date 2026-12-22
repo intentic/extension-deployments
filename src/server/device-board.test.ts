@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ORPCError } from "@orpc/server";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { AgentTurnRequest } from "./agent-turn.js";
 import { deviceBoard } from "./device-board.js";
 import type { DeviceDaemon, DeviceDeployed, StackOp } from "./device-daemon.js";
@@ -59,6 +59,10 @@ const fakeDaemon = () => {
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// The board once nothing it was asked to do still runs: a deploy's end is recorded after its link is written to disk.
+const finished = (board: ReturnType<typeof deviceBoard>, device: string) =>
+    vi.waitFor(async () => expect((await board.overview(device)).operations.every((operation) => operation.finishedAt !== undefined)).toBe(true), { timeout: 5_000, interval: 5 });
 
 describe("deviceBoard", () => {
     let root: string;
@@ -120,8 +124,7 @@ describe("deviceBoard", () => {
         expect(running.operations[0]?.finishedAt).toBeUndefined();
 
         fake.finishDeploy({ stack: "shop", path: "/srv/shop", commit: "a".repeat(40), output: "Started" });
-        await settle();
-        await settle();
+        await finished(board, "z440");
         fake.setStacks({
             root: "/srv",
             stacks: [
@@ -145,7 +148,7 @@ describe("deviceBoard", () => {
         await board.deploy("z440", "shop", "shop");
         await expect(board.deploy("z440", "shop", "shop")).rejects.toBeInstanceOf(ORPCError);
         fake.finishDeploy(new Error("compose: build failed"));
-        await settle();
+        await finished(board, "z440");
         const overview = await board.overview("z440");
         expect(overview.operations[0]?.error).toBe("compose: build failed");
     });

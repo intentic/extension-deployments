@@ -108,6 +108,8 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
 - [src/server/device-board.ts](src/server/device-board.ts): the device board's backend, answering in the Komodo board's
   shapes; [src/server/device-daemon.ts](src/server/device-daemon.ts) is its client for the daemon's
   `/system/devices/{id}/stacks…` and `host-stats` routes, including the five reads inside a stack.
+  [src/server/stack-lists.ts](src/server/stack-lists.ts) keeps each computer's last stack list, so the rail badge takes
+  the one the monitor just read; what the badge shows is two minutes old at most.
 - [src/server/native-overview.ts](src/server/native-overview.ts): compose stacks → the board's rows, and the alert log a
   computer doesn't keep, built from the state moves the backend sees; pure and tested. Its memory is
   [src/server/native-store.ts](src/server/native-store.ts) (`native.json` beside `komodo.json`).

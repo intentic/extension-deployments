@@ -26,6 +26,7 @@ import {
     StackOwnerWireSchema,
 } from "../../deploysWire.js";
 import { type DeviceStacks, DeviceStacksSchema } from "../native-overview.js";
+import { type StackLists, stackLists } from "../stack-lists.js";
 
 // THE DAEMON'S PRIMITIVES, as the engine calls them (deploysWire.ts has the shapes): one client over
 // `api.daemon.request`, each call with a deadline of its own, so the engine is tested against a fake of these routes.
@@ -97,7 +98,7 @@ export const stackOwner = (stack: DeviceStacks["stacks"][number]): z.infer<typeo
     return parsed.success ? parsed.data : undefined;
 };
 
-export const daemonDeploys = (request: DaemonRequest, lifetime?: AbortSignal): DeploysDaemon => {
+export const daemonDeploys = (request: DaemonRequest, lifetime?: AbortSignal, lists: StackLists = stackLists()): DeploysDaemon => {
     const call = async <T>(path: string, schema: z.ZodType<T>, ms: number, body?: unknown, signal?: AbortSignal): Promise<T> =>
         readAnswer(
             await request(path, {
@@ -111,18 +112,21 @@ export const daemonDeploys = (request: DaemonRequest, lifetime?: AbortSignal): D
     const device = (id: string): string => `/system/devices/${segment(id)}`;
     return {
         devices: async () => (await call("/system/devices?held=true", DevicesWireSchema, READ_DEADLINE_MS)).devices,
-        stacks: (id) => call(`${device(id)}/stacks`, DeviceStacksSchema, READ_DEADLINE_MS),
-        op: async (id, name, op) => (await call(`${device(id)}/stacks/${segment(name)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
+        stacks: (id) => lists.read(id, 0, () => call(`${device(id)}/stacks`, DeviceStacksSchema, READ_DEADLINE_MS)),
+        op: async (id, name, op) => (await lists.changing(id, call(`${device(id)}/stacks/${segment(name)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {}))).output,
         hostStats: (id) => call(`${device(id)}/host-stats`, HostStatsWireSchema, READ_DEADLINE_MS),
         deployManaged: async (id, name, input, signal) => {
             let response: Response;
             try {
-                response = await request(`${device(id)}/stacks/${segment(name)}/deploy-managed`, {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify(input),
-                    signal: deadline(DEPLOY_DEADLINE_MS, signal ?? lifetime),
-                });
+                response = await lists.changing(
+                    id,
+                    request(`${device(id)}/stacks/${segment(name)}/deploy-managed`, {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify(input),
+                        signal: deadline(DEPLOY_DEADLINE_MS, signal ?? lifetime),
+                    }),
+                );
             } catch (error) {
                 // The call never came back: a timeout, the backend stopping, the daemon going away under it.
                 return { kind: "lost", error: `The sandbox did not answer the deploy: ${errorMessage(error)}` };

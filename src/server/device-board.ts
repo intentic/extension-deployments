@@ -11,6 +11,7 @@ import type { KomodoStore } from "./komodo-store.js";
 import { repoLinks, type RepoScanDeps } from "./komodo-repos.js";
 import { type DeviceStack, deviceResources, deviceServer, foldStates } from "./native-overview.js";
 import type { NativeStore } from "./native-store.js";
+import { GLANCE_STACKS_MS } from "./stack-lists.js";
 
 // The device board's backend: one of the owner's own computers read and driven through the daemon's device-stack routes,
 // with no Komodo between. Answers in the Komodo board's shapes, so the view is one view. The two halves fail as the
@@ -86,7 +87,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
         };
         let listed;
         try {
-            listed = await deps.daemon.stacks(device);
+            listed = await deps.daemon.stacks(device, glance ? GLANCE_STACKS_MS : 0);
         } catch (error) {
             const reason = errorMessage(error);
             deps.log(`device board unreachable for "${device}": ${reason}`);

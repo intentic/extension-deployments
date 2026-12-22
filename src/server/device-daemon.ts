@@ -9,6 +9,7 @@ import {
 } from "../contract.js";
 import { type DeviceRowWire, DevicesWireSchema, type HostStatsWire, HostStatsWireSchema } from "../deploysWire.js";
 import { type DeviceStacks, DeviceStacksSchema, sandboxesOf } from "./native-overview.js";
+import { type StackLists, stackLists } from "./stack-lists.js";
 
 // The daemon's device-stack routes (system.contract.ts: deviceStacks, deviceStackOp, deviceStackLogs, deployDeviceStack),
 // behind one client shape so the board's handlers and the agent's tools are tested with a fake. Called through
@@ -25,7 +26,8 @@ export interface DeviceDeployed {
 }
 
 export interface DeviceDaemon {
-    readonly stacks: (device: string) => Promise<DeviceStacks>;
+    // Read now, or the last list anybody read where it was asked for less than `maxAgeMs` ago (stack-lists.ts).
+    readonly stacks: (device: string, maxAgeMs?: number) => Promise<DeviceStacks>;
     readonly hostStats: (device: string) => Promise<HostStatsWire>;
     readonly stats: (device: string, stack: string) => Promise<StackStats>;
     readonly config: (device: string, stack: string) => Promise<StackConfig>;
@@ -85,7 +87,7 @@ interface Listing {
     at?: number;
 }
 
-export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">, now: () => number = Date.now): DeviceDaemon => {
+export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">, now: () => number = Date.now, lists: StackLists = stackLists(now)): DeviceDaemon => {
     const call = async <T>(path: string, schema: z.ZodType<T>, deadlineMs: number, body?: unknown): Promise<T> => {
         const response = await api.daemon.request(path, {
             method: body === undefined ? "GET" : "POST",
@@ -121,16 +123,16 @@ export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">, now: () =
     const base = (device: string): string => `/system/devices/${segment(device)}/stacks`;
     const project = (device: string, stack: string): string => `${base(device)}/${segment(stack)}`;
     return {
-        stacks: (device) => call(base(device), DeviceStacksSchema, READ_DEADLINE_MS),
+        stacks: (device, maxAgeMs = 0) => lists.read(device, maxAgeMs, () => call(base(device), DeviceStacksSchema, READ_DEADLINE_MS)),
         hostStats: (device) => call(`/system/devices/${segment(device)}/host-stats`, HostStatsWireSchema, HOST_STATS_DEADLINE_MS),
         stats: (device, stack) => call(`${project(device, stack)}/stats`, StackStatsSchema, READ_DEADLINE_MS),
         config: (device, stack) => call(`${project(device, stack)}/config`, StackConfigSchema, READ_DEADLINE_MS),
         files: (device, stack, service, path) => call(`${project(device, stack)}/files?${new URLSearchParams({ service, path })}`, StackFilesSchema, READ_DEADLINE_MS),
         file: (device, stack, service, path) => call(`${project(device, stack)}/file?${new URLSearchParams({ service, path })}`, StackFileSchema, READ_DEADLINE_MS),
         diff: (device, stack, service) => call(`${project(device, stack)}/diff?${new URLSearchParams({ service })}`, StackDiffSchema, READ_DEADLINE_MS),
-        op: async (device, stack, op) => (await call(`${project(device, stack)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
+        op: async (device, stack, op) => (await lists.changing(device, call(`${project(device, stack)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {}))).output,
         logs: async (device, stack, tail) => (await call(`${project(device, stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS)).text,
-        deploy: (device, stack, repo) => call(`${project(device, stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS, { repo }),
+        deploy: (device, stack, repo) => lists.changing(device, call(`${project(device, stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS, { repo })),
         sandboxes: async (device, maxAgeMs) => sandboxesOf(device, await listed(maxAgeMs)),
     };
 };
