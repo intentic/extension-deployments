@@ -69,7 +69,7 @@ export const DeployResourceSchema = z.object({
     managed: z.boolean().optional(),
     // Device boards: deployed from ANOTHER sandbox, which alone may drive it; this board only reads it.
     ownedElsewhere: z.boolean().optional(),
-    // Epoch ms the stack's newest running service started: "up 4h" on its plate.
+    // Epoch ms the stack's newest running service started: "up 4h" on its row.
     since: z.number().optional(),
     // Deep link into Komodo's own UI for this resource, rather than reimplementing it here.
     url: z.string(),
@@ -446,7 +446,7 @@ export const StackDiffSchema = z.looseObject({
 export type StackDiff = z.infer<typeof StackDiffSchema>;
 
 // WHAT CHANGED, ACROSS THE ESTATE (2026-12-16): every managed deploy record that moved since `since` (epoch ms), every
-// stack and computer at once, for the estate map's tape. Newest first, at most `limit`.
+// stack and computer at once, for the view's list of changes. Newest first, at most `limit`.
 export const EnvironmentRecordsParamSchema = z.object({
     since: z.coerce.number().int().nonnegative(),
     limit: z.coerce.number().int().positive().max(2000).optional(),
@@ -455,7 +455,7 @@ export const EnvironmentRecordsResponseSchema = z.object({ records: z.array(Depl
 export type EnvironmentRecordsResponse = z.infer<typeof EnvironmentRecordsResponseSchema>;
 
 // WHERE A COMMIT TRAVELS (2026-12-16): each repository that declares stacks, as a line of stages from its HEAD, for the
-// Pipelines lens. A stage's `from` is the stage before it (the stack its `after` trigger names, else HEAD), `via` how a
+// view's Pipelines. A stage's `from` is the stage before it (the stack its `after` trigger names, else HEAD), `via` how a
 // commit gets there, and `behind` how many commits the stage before it has that this one does not run yet: what a
 // promotion (or the next deploy) would carry. Absent where git could not say (a commit not fetched, nothing deployed).
 export const PipelineStageSchema = z.object({

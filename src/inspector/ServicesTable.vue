@@ -5,7 +5,7 @@
 import { Button, formatBytes, Icon } from "@intentic/extension-ui";
 import type { DeployService, DeployState, StackServiceStats } from "../contract";
 import { serviceState, statusWords } from "../estate";
-import { SERVICE_LOOK } from "../map/serviceLook";
+import { SERVICE_LOOK } from "../board/serviceLook";
 
 const { services, stack, picked, stats, cpu, shell } = defineProps<{
     services: readonly DeployService[];
@@ -38,22 +38,23 @@ const running = (service: DeployService): boolean => {
 </script>
 
 <template>
-    <ul class="flex min-w-0 flex-col" aria-label="Services">
+    <!-- Held to a width: across a whole wide pane a figure is too far from the name it belongs to. -->
+    <ul class="flex w-full max-w-4xl min-w-0 flex-col" aria-label="Services">
         <li v-for="service in services" :key="service.name" class="group/row">
             <!-- The row holds two controls side by side, never one inside the other: the service (picking it narrows the logs
                  and files to it) and its shell. -->
             <div
-                class="flex min-w-0 items-center gap-3 rounded-md px-2 text-xs transition-colors"
+                class="flex min-w-0 items-center gap-2 rounded-md px-2 text-xs transition-colors @md:gap-3"
                 :class="picked === service.name ? `bg-primary-500/10` : `hover:bg-content/5`"
             >
                 <button
                     type="button"
-                    class="flex min-w-0 flex-1 items-center gap-3 py-1.5 text-left"
+                    class="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left @md:gap-3"
                     :aria-pressed="picked === service.name"
                     @click="emit(`pick`, picked === service.name ? undefined : service.name)"
                 >
                     <span class="size-2 shrink-0 rounded-full" :class="SERVICE_LOOK[serviceState(service, stack)].dot" aria-hidden="true" />
-                    <span class="w-28 shrink-0 truncate font-medium text-content" v-tooltip.top="service.image">{{ service.name }}</span>
+                    <span class="w-20 shrink-0 truncate font-medium text-content @md:w-32" v-tooltip.top="service.image">{{ service.name }}</span>
                     <span class="min-w-0 flex-1 truncate text-subtle">{{ statusWords(service.status) ?? SERVICE_LOOK[serviceState(service, stack)].word }}</span>
                 </button>
                 <svg v-if="(cpu.get(service.name)?.length ?? 0) > 1" :width="W" :height="H" class="hidden shrink-0 text-info @md:block" aria-hidden="true">

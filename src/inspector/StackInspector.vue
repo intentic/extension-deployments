@@ -1,8 +1,8 @@
-<!-- ONE STACK, OPEN (estate.ts says why the board is a map; this is what a plate opens). Its name, its state and where it
+<!-- ONE STACK, OPEN, in the list's place beside the index. Its name, its state and where it
      runs, with the step it asks for; what stops it, in a tinted strip; a column of facts; its services with live figures;
      then what it is made of and what happened to it, a tab each: its log, the files in its containers, its definition, its
      history. Every press is held by presses.ts, so it stays busy, and its refusal stays said, across leaving and coming
-     back. A new capability becomes a tab here and never adds anything to the map. -->
+     back. A new capability becomes a tab here, never something more on the list. -->
 <script setup lang="ts">
 import type { IntenticApi } from "@intentic/extension-api";
 import {
@@ -32,7 +32,7 @@ import { type InspectorTab, type MachinePart, type StackPart } from "../estate";
 import { folderLabel } from "../folder";
 import { host } from "../host";
 import { imageLabel, OUTCOME_LOOK, STATE_LOOK, stateInk } from "../stateVisual";
-import { BY_WORDS, recordBy } from "../tape";
+import { BY_WORDS, recordBy } from "../changes";
 import { useStackStats } from "../useEstate";
 import ConfigTab from "./ConfigTab.vue";
 import FilesTab from "./FilesTab.vue";
@@ -69,7 +69,7 @@ const { part, machine, board, environments, tab, service, busy, error, canGrant,
     agent: BoardAgent | undefined;
     presses: InspectorPresses;
 }>();
-const emit = defineEmits<{ close: []; tab: [tab: InspectorTab]; service: [name: string | undefined]; openAgent: [conversationId: string] }>();
+const emit = defineEmits<{ tab: [tab: InspectorTab]; service: [name: string | undefined]; openAgent: [conversationId: string] }>();
 
 const api = host();
 const device = computed(() => isDeviceConnection(part.connection));
@@ -103,7 +103,6 @@ const fix = (lines?: string, pick?: AgentRunChoice): void => {
     void presses.fix(resource.value, pick ?? (fixModel.overridden.value ? fixModel.model.value : undefined), lines);
     fixModel.clear();
 };
-const broken = computed(() => part.state === `unhealthy` || part.incident);
 const ungranted = computed(() => environment.value?.ungranted ?? []);
 const blocked = computed(() => environment.value?.ownedElsewhere === true || part.resource?.ownedElsewhere === true);
 const grantable = computed(
@@ -233,6 +232,8 @@ const latestTrouble = computed<DeployRecordWire | undefined>(() => {
     }
     return latest.outcome === `failed` || latest.outcome === `rolled-back` || latest.outcome === `refused` ? latest : undefined;
 });
+// Something to fix: it is broken, or it still runs the old commit because the last deploy did not go through.
+const failing = computed(() => part.tone === `danger` || latestTrouble.value !== undefined);
 const notices = computed<NoticeModel[]>(() => {
     const list: NoticeModel[] = [];
     if (error !== undefined) {
@@ -342,12 +343,7 @@ const agentAgo = computed(() => (agent === undefined ? undefined : timeAgo(agent
         <header class="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
             <!-- A floor under the name, so on a narrow pane the actions wrap below it instead of squeezing it to a letter. -->
             <div class="flex min-w-60 flex-1 flex-col gap-0.5">
-                <div class="flex min-w-0 items-center gap-2">
-                    <Button class="@3xl:hidden" size="small" tier="quiet" label="All computers" @click="emit(`close`)">
-                        <template #icon><Icon name="arrow-left" /></template>
-                    </Button>
-                    <h2 class="min-w-0 truncate text-lg font-semibold text-content">{{ part.name }}</h2>
-                </div>
+                <h2 class="min-w-0 truncate text-lg font-semibold text-content">{{ part.name }}</h2>
                 <p class="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted">
                     <span class="inline-flex items-center gap-1" :class="stateInk(part.state)">
                         <Icon :name="look.icon" :spin="look.spin" />
@@ -362,7 +358,7 @@ const agentAgo = computed(() => (agent === undefined ? undefined : timeAgo(agent
                     v-if="grantable"
                     :label="`Grant ${secretsWord(ungranted.length)}`"
                     size="small"
-                    :tier="broken ? `boring` : `accent`"
+                    :tier="failing ? `boring` : `accent`"
                     :loading="busy"
                     :disabled="busy"
                     @click="pending = { kind: `grant` }"
@@ -382,10 +378,10 @@ const agentAgo = computed(() => (agent === undefined ? undefined : timeAgo(agent
                 <Button v-if="primary" :label="primary.label" size="small" tier="boring" :loading="busy" :disabled="busy || blocked" @click="presses.act(resource, primary.action)" />
                 <Button v-if="secondary" :label="secondary.label" size="small" tier="boring" :disabled="busy || blocked" @click="presses.act(resource, secondary.action)" />
                 <AgentRunButton
-                    label="Ask the agent to fix"
+                    :label="failing ? `Ask the agent to fix` : `Ask the agent`"
                     icon="sparkles"
                     size="small"
-                    :tier="broken ? `accent` : `quiet`"
+                    :tier="failing ? `accent` : `quiet`"
                     :picker="fixModel"
                     :loading="busy"
                     :disabled="busy || blocked"

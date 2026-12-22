@@ -8,44 +8,43 @@ import {
     type NoticeModel,
     PageAction,
     ProjectChip,
-    SearchBar,
-    SegmentedControl,
+    RowGroup,
     SkeletonRows,
     SplitView,
-    StatusTally,
     type AgentRunChoice,
-    type TallyItem,
     timeAgo,
+    useNarrow,
     useNow,
 } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
-import { deployBadge, markDeploymentsSeen } from "./attention";
+import { markDeploymentsSeen } from "./attention";
+import ChangeFeed from "./board/ChangeFeed.vue";
+import EstateRail from "./board/EstateRail.vue";
+import MachineGroup from "./board/MachineGroup.vue";
+import Pipelines from "./board/Pipelines.vue";
+import { type Change, changesOf, type FeedWindow, stackRef, WINDOW_MS, windowOf } from "./changes";
 import { type DeployAction, type DeployResource, type DeployService, deviceConnection, deviceOf, isDeviceConnection } from "./contract";
 import DeployDialog, { type DeployTarget } from "./DeployDialog.vue";
 import type { DeployEnvironmentWire, StackRefWire } from "./deploysWire";
-import { type BoardRead, estateOf, type InspectorTab, lensOf, matches, type StackPart, tabOf } from "./estate";
+import { type BoardRead, estateOf, type InspectorTab, type Scope, scopeOf, showOf, type StackPart, tabOf, viewOf } from "./estate";
 import HostStackDialog from "./HostStackDialog.vue";
 import { host } from "./host";
-import { incidents, topTier } from "./incidents";
 import StackInspector, { type BoardAgent, type InspectorPresses } from "./inspector/StackInspector.vue";
 import { environmentCard, fixCard, launchAgent } from "./launchAgent";
-import ChangeTape from "./map/ChangeTape.vue";
-import EstateMap from "./map/EstateMap.vue";
-import PipelinesLens from "./map/PipelinesLens.vue";
 import { isPressing, press, pressFailure } from "./presses";
-import { laneKey, tapeOf, type TapeLane, type TapeWindow, WINDOW_MS, windowOf } from "./tape";
 import { startEnvironment, startFix } from "./useDeploymentBoard";
 import { useEnvironments } from "./useEnvironments";
 import { actOn, deployRepo, linkRepo, useEstateBoards, useRecordsWithin } from "./useEstate";
 
-// THE ESTATE, DRAWN ONCE (estate.ts has the why, 2026-12-16). Reading order:
-// 1. what needs you, as tinted strips over everything, each opening its stack
-// 2. every computer as a frame of plates (the map), or every repository as a line of stages (the Pipelines lens)
-// 3. what changed, as a tape under the map
-// A plate opens its stack in the inspector beside the map, which folds to a rail; on a narrow pane the inspector takes
-// the page. What is open, which service, which tab, which lens and how far back the tape reaches are all in the URL.
-// The way back to every computer is said at the rail's head (in the inspector's on a narrow pane), and taken as well by
-// Esc, by pressing the open plate again, and by the browser's Back.
+// THE ESTATE, BESIDE ITS INDEX (estate.ts has the why, 2026-12-22). The index names every computer and pipeline and says
+// where something is wrong; it narrows the page and never gates it, so the page opens on everything:
+// 1. every computer as a list of its stacks, worst first, each problem under its stack in full
+// 2. what changed, in words, beside the list where there is room and under it where there is not
+// A row opens its stack in the inspector, in the list's place, while the index stays where it was: the ones beside it on
+// the same computer are a press away. What is shown, what is open, which service, which tab and how far back the changes
+// reach are all in the URL. Unlike the app's other indexes it does not reopen where it was left: a page asked "is
+// anything broken?" that came back on one computer would answer for that computer alone.
+// The way back is the index (on a narrow pane, the button in its place), Esc, and the browser's Back.
 
 const props = defineProps<{ connections?: readonly string[] }>();
 const api = host();
@@ -69,27 +68,47 @@ const readOf = (connection: string): BoardRead | undefined => boards.reads.value
 // ---- the URL ------------------------------------------------------------------------------------------------------
 
 const query = computed(() => api.route.query());
-const lens = computed({
-    get: () => lensOf(query.value[`lens`]),
-    set: (next) => api.route.setQuery({ lens: next === `machines` ? undefined : next }),
+const scope = computed<Scope>(() => {
+    // `?lens=pipelines` was the view's switch to every repository's pipeline until 2026-12-22; a link that still says it
+    // lands on the first.
+    const [first] = environmentList.value;
+    if (query.value[`lens`] === `pipelines` && first !== undefined) {
+        return { kind: `repo`, repo: first.repo };
+    }
+    const asked = scopeOf(query.value[`show`]);
+    // A computer or repository that is gone (unpaired, its manifest removed) reads as everything, not as an empty page.
+    const gone =
+        (asked.kind === `computer` && boards.loaded.value.state === `ready` && !estate.value.machines.some((machine) => machine.key === asked.key)) ||
+        (asked.kind === `repo` && environments.loaded.value.state === `ready` && !repos.value.some(({ repo }) => repo === asked.repo));
+    return gone ? { kind: `all` } : asked;
 });
+const setScope = (next: Scope): void => {
+    api.route.setQuery({ show: showOf(next), lens: undefined, open: undefined, service: undefined, tab: undefined }, { push: true });
+};
 const openKey = computed(() => query.value[`open`]);
 const tab = computed(() => tabOf(query.value[`tab`]));
 const service = computed(() => query.value[`service`] || undefined);
-const tapeWindow = computed<TapeWindow>({
+const feedWindow = computed<FeedWindow>({
     get: () => windowOf(query.value[`window`]),
     set: (next) => api.route.setQuery({ window: next === `24h` ? undefined : next }),
 });
 const openPart = (part: StackPart | undefined): void => {
-    api.route.setQuery({ open: part?.key, service: undefined, tab: undefined, lens: undefined, repo: undefined, stack: undefined }, { push: true });
+    api.route.setQuery({ open: part?.key, service: undefined, tab: undefined, repo: undefined, stack: undefined }, { push: true });
 };
-// A press on the map toggles: the open plate pressed again closes it.
-const pressPart = (part: StackPart): void => openPart(part.key === openKey.value ? undefined : part);
 const setTab = (next: InspectorTab): void => api.route.setQuery({ tab: next === `logs` ? undefined : next });
 const setService = (next: string | undefined): void => api.route.setQuery({ service: next });
 
 const opened = computed(() => estate.value.stacks.find((part) => part.key === openKey.value));
 const openedMachine = computed(() => estate.value.machines.find((machine) => machine.key === opened.value?.machine));
+
+// The repositories that declare stacks, a pipeline each in the index.
+const repos = computed(() => {
+    const counts = new Map<string, number>();
+    for (const environment of environmentList.value.filter((candidate) => api.workspace.inProject(candidate.repo))) {
+        counts.set(environment.repo, (counts.get(environment.repo) ?? 0) + 1);
+    }
+    return [...counts].map(([repo, stacks]) => ({ repo, stacks })).toSorted((a, b) => a.repo.localeCompare(b.repo));
+});
 
 // Esc closes the open stack, unless it was meant for something else: a field being typed in, a dialog or menu that took
 // it first, anything outside this view that holds the focus. Read on the view's own document, which in a popped-out
@@ -136,7 +155,7 @@ watch(
 
 // ---- seen ---------------------------------------------------------------------------------------------------------
 
-// When the reader last looked, as the tape draws it: the oldest mark among the boards, read before this open moves it.
+// When the reader last looked, as the changes mark it: the oldest mark among the boards, read before this open moves it.
 const lastLooked = ref<number | undefined>(undefined);
 const marked = ref(false);
 watch(
@@ -156,36 +175,7 @@ watch(
     { immediate: true },
 );
 
-// ---- what needs you -----------------------------------------------------------------------------------------------
-
-interface Need {
-    readonly key: string;
-    readonly notice: NoticeModel;
-}
-const needs = computed<Need[]>(() => {
-    const all = boards.reads.value.flatMap((read) =>
-        incidents(read.board?.alerts ?? []).map((incident) => ({ incident, connection: read.connection })),
-    );
-    const worst = new Set(topTier(all.map((entry) => entry.incident)));
-    return all
-        .filter((entry) => worst.has(entry.incident) && entry.incident.tone !== `info`)
-        .map(({ incident, connection }) => {
-            const part = estate.value.stacks.find((candidate) => candidate.connection === connection && candidate.name === incident.alert.resource);
-            // What is wrong says when on its own ("worker exited 3 hours ago"); only a bare incident needs its moment.
-            const detail = part === undefined || part.problems.length === 0 ? timeAgo(incident.alert.ts) : part.problems.join(`, `);
-            return {
-                key: `${connection}:${incident.alert.id}`,
-                notice: {
-                    tone: incident.tone,
-                    title: incident.summary,
-                    detail,
-                    ...(part === undefined || part.key === openKey.value ? {} : { action: { label: `Open`, run: () => openPart(part) } }),
-                },
-            };
-        });
-});
-const NEEDS_SHOWN = 3;
-const allNeeds = ref(false);
+// ---- what belongs to no computer -----------------------------------------------------------------------------------
 
 const strips = computed<NoticeModel[]>(() => {
     const notices: NoticeModel[] = [];
@@ -201,70 +191,74 @@ const strips = computed<NoticeModel[]>(() => {
             action: { label: `Try again`, run: () => void environments.refetch() },
         });
     }
+    for (const incident of estate.value.loose) {
+        notices.push({ tone: incident.tone, title: incident.summary, detail: timeAgo(incident.alert.ts) });
+    }
     for (const error of estate.value.manifestErrors) {
         notices.push({ tone: `warning`, title: `${error.repo}: .intentic/stacks.json does not parse`, detail: error.error });
     }
     return notices;
 });
 
-// ---- the tally ----------------------------------------------------------------------------------------------------
-
-const counts = computed<TallyItem[]>(() => {
-    const tally = { running: 0, stopped: 0, unhealthy: 0, deploying: 0 };
-    for (const part of estate.value.stacks) {
-        if (part.state === `running`) {
-            tally.running++;
-        } else if (part.state === `unhealthy`) {
-            tally.unhealthy++;
-        } else if (part.state === `stopped`) {
-            tally.stopped++;
-        } else if (part.state === `deploying`) {
-            tally.deploying++;
-        }
-    }
-    return [
-        { label: `unhealthy`, value: tally.unhealthy, variant: `danger` },
-        { label: `deploying`, value: tally.deploying, variant: `info` },
-        { label: `running`, value: tally.running, variant: `success`, always: true },
-        { label: `stopped`, value: tally.stopped, variant: `neutral` },
-    ];
-});
-
 // ---- find ---------------------------------------------------------------------------------------------------------
 
 const search = ref(``);
 const machineName = (part: StackPart): string => estate.value.machines.find((machine) => machine.key === part.machine)?.name ?? ``;
-const found = computed(() => (search.value.trim() === `` ? [] : estate.value.stacks.filter((part) => matches(part, machineName(part), search.value))));
+// What the list shows: the scope, or everything that answers the search.
+const views = computed(() => viewOf(estate.value, scope.value, search.value));
 // Enter opens the first stack that answers.
 const openFound = (): void => {
-    const first = found.value[0];
+    const first = search.value.trim() === `` ? undefined : views.value[0]?.stacks[0];
     if (first !== undefined) {
         openPart(first);
     }
 };
+const emptyWords = computed(() => {
+    if (search.value.trim() !== ``) {
+        return `No stack, service or commit matches “${search.value.trim()}”.`;
+    }
+    return scope.value.kind === `needs` ? `Nothing needs attention.` : scope.value.kind === `stopped` ? `Nothing is stopped.` : undefined;
+});
 
-// ---- the tape -----------------------------------------------------------------------------------------------------
+// ---- what changed ---------------------------------------------------------------------------------------------------
 
 const now = useNow(true, 60_000);
 const records = useRecordsWithin(
-    () => WINDOW_MS[tapeWindow.value],
-    () => lens.value === `machines` && opened.value === undefined,
+    () => WINDOW_MS[feedWindow.value],
+    () => opened.value === undefined,
 );
-const tape = computed(() =>
-    tapeOf({
+const changes = computed(() =>
+    changesOf({
         now: now.value,
-        window: tapeWindow.value,
+        window: feedWindow.value,
         boards: boards.reads.value.map((read) => ({ connection: read.connection, alerts: read.board?.alerts ?? [], operations: read.board?.operations ?? [] })),
         records: records.records.value,
         connectionOfDevice: (device) => deviceConnection(device.split(`::`)[0] ?? device),
     }),
 );
-const partOfLane = (lane: TapeLane): StackPart | undefined =>
-    estate.value.stacks.find((part) => laneKey(part.connection, part.name) === lane.key);
-const laneMachine = (lane: TapeLane): string | undefined => {
-    const part = partOfLane(lane);
-    return part === undefined ? (isDeviceConnection(lane.connection) ? deviceOf(lane.connection) : undefined) : machineName(part);
+const partsByRef = computed(() => new Map(estate.value.stacks.map((part) => [stackRef(part.connection, part.name), part] as const)));
+const partOf = (change: Change): StackPart | undefined => partsByRef.value.get(stackRef(change.connection, change.stack));
+const placeOf = (change: Change): string | undefined => {
+    const part = partOf(change);
+    return part === undefined ? (isDeviceConnection(change.connection) ? deviceOf(change.connection) : undefined) : machineName(part);
 };
+// The changes of what the page shows. Everything keeps the ones whose stack is gone since; a narrower scope is its stacks.
+const shownChanges = computed(() => {
+    const at = scope.value;
+    if (at.kind === `all` && search.value.trim() === ``) {
+        return changes.value;
+    }
+    if (at.kind === `repo` && search.value.trim() === ``) {
+        return changes.value.filter((change) => partOf(change)?.environment?.repo === at.repo);
+    }
+    const shown = new Set(views.value.flatMap((view) => [...view.stacks, ...view.resting].map((part) => part.key)));
+    return changes.value.filter((change) => shown.has(partOf(change)?.key ?? ``));
+});
+
+// The list and the changes side by side once both have a line's worth of room: the list's columns want 48rem, the
+// changes 22.
+const board = ref<HTMLElement | undefined>(undefined);
+const stacked = useNarrow(board, 74);
 
 // ---- agents -------------------------------------------------------------------------------------------------------
 
@@ -363,6 +357,11 @@ const pipelinePromote = (from: DeployEnvironmentWire, to: string): void => {
 // ---- deploying a repository ---------------------------------------------------------------------------------------
 
 const deployOpen = ref(false);
+// The computer the page is on is the one a deploy from it goes to.
+const deployDevice = computed(() => {
+    const at = scope.value;
+    return at.kind === `computer` && deployTargets.value.some((target) => deviceConnection(target.device) === at.key) ? deviceOf(at.key) : undefined;
+});
 // Every computer that answered, with the repositories it can take: those whose repository declares no stacks (a
 // declared one deploys as its environment).
 const deployTargets = computed<DeployTarget[]>(() => {
@@ -387,7 +386,8 @@ const setUpEnvironment = (input: { device: string; repo: string; stack: string }
 
 // ---- Komodo -------------------------------------------------------------------------------------------------------
 
-const komodos = computed(() => connections.value.filter((connection) => !isDeviceConnection(connection)));
+// The ones that answer: a stack cannot be pointed at a server nobody can reach, and the list says why.
+const komodos = computed(() => connections.value.filter((connection) => !isDeviceConnection(connection) && readOf(connection)?.board?.reachable === true));
 const hostStackFor = ref<string | undefined>(undefined);
 const hostStackOpen = computed({
     get: () => hostStackFor.value !== undefined,
@@ -414,146 +414,128 @@ const runHostStack = async (input: { server: string; folder: string; name?: stri
 const nothingYet = computed(
     () => boards.loaded.value.state === `ready` && estate.value.stacks.length === 0 && estate.value.machines.every((machine) => machine.reachable),
 );
-const unseen = (connection: string): number => deployBadge(connection)?.count ?? 0;
-const unseenTotal = computed(() => connections.value.reduce((sum, connection) => sum + unseen(connection), 0));
-const lensOptions = computed(() => [
-    { value: `machines` as const, label: `Computers` },
-    { value: `pipelines` as const, label: `Pipelines`, disabled: environmentList.value.length === 0 },
-]);
 const openAgent = (conversationId: string): void => api.chat.openSession(conversationId);
 </script>
 
 <template>
-    <SplitView title="Deployments" width="full" scroll="page" :scroll-key="openKey">
-        <template #info>
-            <Await v-if="boards.loaded.value.state !== `failed`" :of="boards.loaded.value" imprint="deployments.tally">
-                <StatusTally v-if="estate.stacks.length > 0" :items="counts" />
-                <template #fallback><StatusTally :skeleton="2" /></template>
-            </Await>
+    <SplitView title="Deployments" width="full" scroll="page" :scroll-key="openKey ?? showOf(scope)">
+        <!-- Drawn while the computers are read too: SplitView settles on docking an index from the slots it is first given. -->
+        <template #rail>
+            <EstateRail
+                v-model:query="search"
+                :estate="estate"
+                :scope="scope"
+                :open-key="opened?.key"
+                :repos="repos"
+                :reading="boards.loaded.value.state !== `ready` && boards.loaded.value.state !== `failed`"
+                @scope="setScope"
+                @open="(part) => openPart(part)"
+                @close="openPart(undefined)"
+                @find="openFound"
+            />
         </template>
 
         <template #actions>
-            <SegmentedControl v-model="lens" :options="lensOptions" size="sm" aria-label="Arrange by" />
-            <SearchBar
-                v-model="search"
-                class="w-56"
-                dense
-                clearable
-                shortcut="mod+k"
-                placeholder="Find a stack, service or commit"
-                aria-label="Find a stack, service or commit"
-                @keydown.enter="openFound"
-            />
             <ProjectChip :project="api.workspace.project()" :hidden="estate.hidden" noun="stacks" @clear="api.workspace.setProject(undefined)" />
-            <PageAction v-for="komodo in komodos" :key="komodo" icon="folder" :label="`Run a sandbox from a host folder${komodos.length > 1 ? ` (${komodo})` : ``}`" @click="hostStackFor = komodo" />
+            <PageAction
+                v-for="komodo in komodos"
+                :key="komodo"
+                quiet
+                icon="folder"
+                :label="`Run a sandbox from a host folder${komodos.length > 1 ? ` (${komodo})` : ``}`"
+                @click="hostStackFor = komodo"
+            />
             <Button v-if="deployTargets.length > 0" label="Deploy" size="small" tier="boring" @click="deployOpen = true">
                 <template #icon><Icon name="plus" /></template>
             </Button>
         </template>
 
         <template #strips>
-            <Notice v-for="need in allNeeds ? needs : needs.slice(0, NEEDS_SHOWN)" :key="need.key" :of="need.notice" />
-            <Button v-if="!allNeeds && needs.length > NEEDS_SHOWN" class="self-start" :label="`${needs.length - NEEDS_SHOWN} more`" size="small" tier="quiet" @click="allNeeds = true" />
             <Notice v-for="notice in strips" :key="notice.title" :of="notice" />
         </template>
 
         <template #detail>
             <Await :of="boards.loaded.value" imprint="deployments.estate" label="Reading your computers">
                 <template #fallback>
-                    <div class="flex flex-wrap gap-3" role="status" aria-busy="true">
-                        <div v-for="index in 2" :key="index" class="ui-card flex min-w-72 flex-1 basis-0 flex-col gap-2">
-                            <span class="skeleton block h-3 w-24" aria-hidden="true" />
-                            <SkeletonRows :rows="3" description />
+                    <div class="flex min-w-0 flex-col gap-7" role="status" aria-busy="true">
+                        <div v-for="rows in [4, 2, 3]" :key="rows" class="flex min-w-0 flex-col gap-2.5">
+                            <span class="skeleton ml-1 block h-3 w-24" aria-hidden="true" />
+                            <RowGroup><SkeletonRows :rows="rows" lead /></RowGroup>
                         </div>
                     </div>
                 </template>
 
-                <PipelinesLens
-                    v-if="lens === `pipelines`"
-                    :stacks="estate.stacks"
-                    :environments="environmentList"
-                    :busy-on="pipelineBusy"
-                    @open="(part) => openPart(part)"
-                    @deploy="pipelineDeploy"
-                    @promote="pipelinePromote"
-                />
-
-                <!-- One stack open: the map folds to a rail beside it; on a narrow pane the inspector takes the page. -->
-                <!-- The container is its own element: a container query reads an ancestor, never the box it styles. -->
-                <div v-else-if="opened && openedMachine" ref="openFrame" class="@container min-w-0">
-                    <div class="flex min-w-0 flex-col gap-6 @3xl:flex-row @3xl:items-start">
-                        <aside class="hidden min-w-0 flex-col items-start gap-2 @3xl:flex @3xl:w-1/3">
-                            <Button label="All computers" size="small" tier="quiet" aria-keyshortcuts="Escape" v-tooltip.top="`Esc`" @click="openPart(undefined)">
-                                <template #icon><Icon name="arrow-left" /></template>
-                            </Button>
-                            <EstateMap
-                                class="self-stretch"
-                                :machines="estate.machines"
-                                :open-key="openKey"
-                                :query="search"
-                                :agents="agentKeys"
-                                rail
-                                @open="pressPart"
-                                @retry="(connection) => boards.refresh(connection)"
-                                @devices="api.navigate(`/devices`)"
-                            />
-                        </aside>
-                        <div class="min-w-0 flex-1">
-                            <StackInspector
-                                :key="opened.key"
-                                :part="opened"
-                                :machine="openedMachine"
-                                :board="readOf(opened.connection)?.board"
-                                :environments="environmentList"
-                                :tab="tab"
-                                :service="service"
-                                :busy="busyOn(opened)"
-                                :error="failureOf(opened) ?? operationFailure(opened)"
-                                :can-grant="canGrant"
-                                :agent="agentsBy.get(opened.key)"
-                                :presses="pressesFor(opened)"
-                                @close="openPart(undefined)"
-                                @tab="setTab"
-                                @service="setService"
-                                @open-agent="openAgent"
-                            />
-                        </div>
-                    </div>
+                <div v-if="opened && openedMachine" ref="openFrame" class="min-w-0">
+                    <StackInspector
+                        :key="opened.key"
+                        :part="opened"
+                        :machine="openedMachine"
+                        :board="readOf(opened.connection)?.board"
+                        :environments="environmentList"
+                        :tab="tab"
+                        :service="service"
+                        :busy="busyOn(opened)"
+                        :error="failureOf(opened) ?? operationFailure(opened)"
+                        :can-grant="canGrant"
+                        :agent="agentsBy.get(opened.key)"
+                        :presses="pressesFor(opened)"
+                        @tab="setTab"
+                        @service="setService"
+                        @open-agent="openAgent"
+                    />
                 </div>
 
-                <div v-else class="flex min-w-0 flex-col gap-8">
-                    <div v-if="openKey && !opened" class="flex items-center gap-2 text-xs text-muted">
-                        <span>That stack is not on any computer this sandbox reads now.</span>
-                        <Button label="Close" size="small" tier="quiet" @click="openPart(undefined)" />
+                <div v-else ref="board" class="flex min-w-0 gap-x-10 gap-y-8" :class="stacked ? `flex-col` : `items-start`">
+                    <div class="flex min-w-0 flex-1 flex-col gap-7" :class="stacked ? `w-full` : ``">
+                        <div v-if="openKey" class="flex items-center gap-2 text-xs text-muted">
+                            <span>That stack is not on any computer this sandbox reads now.</span>
+                            <Button label="Close" size="small" tier="quiet" @click="openPart(undefined)" />
+                        </div>
+                        <Pipelines
+                            v-if="scope.kind === `repo` && search.trim() === ``"
+                            :repo="scope.repo"
+                            :stacks="estate.stacks"
+                            :environments="environmentList"
+                            :busy-on="pipelineBusy"
+                            @open="(part) => openPart(part)"
+                            @deploy="pipelineDeploy"
+                            @promote="pipelinePromote"
+                        />
+                        <div v-else-if="nothingYet && scope.kind === `all`" class="flex flex-col items-start gap-3 py-6">
+                            <p class="text-sm text-muted">No compose stacks run on your computers yet.</p>
+                            <Button v-if="deployTargets.length > 0" label="Deploy a repository" size="small" tier="accent" @click="deployOpen = true">
+                                <template #icon><Icon name="plus" /></template>
+                            </Button>
+                        </div>
+                        <p v-else-if="views.length === 0 && emptyWords" class="py-6 text-sm text-muted">{{ emptyWords }}</p>
+                        <template v-else>
+                            <MachineGroup
+                                v-for="view in views"
+                                :key="view.machine.key"
+                                :view="view"
+                                :agents="agentKeys"
+                                @open="(part) => openPart(part)"
+                                @retry="boards.refresh(view.machine.connection)"
+                                @devices="api.navigate(`/devices`)"
+                            />
+                        </template>
                     </div>
-                    <div v-if="nothingYet" class="flex flex-col items-start gap-3 py-6">
-                        <p class="text-sm text-muted">No compose stacks run on your computers yet.</p>
-                        <Button v-if="deployTargets.length > 0" label="Deploy a repository" size="small" tier="accent" @click="deployOpen = true">
-                            <template #icon><Icon name="plus" /></template>
-                        </Button>
-                    </div>
-                    <EstateMap
-                        :machines="estate.machines"
-                        :open-key="openKey"
-                        :query="search"
-                        :agents="agentKeys"
-                        @open="pressPart"
-                        @retry="(connection) => boards.refresh(connection)"
-                        @devices="api.navigate(`/devices`)"
-                    />
-                    <ChangeTape
-                        v-model:window="tapeWindow"
-                        :tape="tape"
+                    <!-- A search that found no stack has said so already; "nothing changed" beside it is a second nothing. -->
+                    <ChangeFeed
+                        v-if="views.length > 0 || search.trim() === ``"
+                        v-model:window="feedWindow"
+                        :class="stacked ? `w-full max-w-3xl` : `w-80 shrink-0`"
+                        :changes="shownChanges"
                         :seen-at="lastLooked"
-                        :machine-of="laneMachine"
-                        @open="(lane) => openPart(partOfLane(lane))"
+                        :place-of="placeOf"
+                        :openable="(change) => partOf(change) !== undefined"
+                        @open="(change) => openPart(partOf(change))"
                     />
-                    <p v-if="unseenTotal > 0" class="sr-only">{{ unseenTotal }} new since you last looked</p>
                 </div>
             </Await>
         </template>
     </SplitView>
 
     <HostStackDialog v-model="hostStackOpen" :connection="hostStackFor ?? ``" :servers="hostStackServers" :run="runHostStack" />
-    <DeployDialog v-model="deployOpen" :targets="deployTargets" :run="runDeploy" :environment="setUpEnvironment" />
+    <DeployDialog v-model="deployOpen" :targets="deployTargets" :device="deployDevice" :run="runDeploy" :environment="setUpEnvironment" />
 </template>

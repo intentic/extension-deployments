@@ -8,7 +8,7 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-describe(`the tape's records`, () => {
+describe(`the changes' records`, () => {
     // An open view reads them every half minute. A key that moved with the clock was a new cache entry each minute.
     it(`keeps one cache entry per window length, each read asking from where the window starts now`, async () => {
         vi.useFakeTimers();

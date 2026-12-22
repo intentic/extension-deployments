@@ -2,7 +2,7 @@ import type { HostQuery, IntenticApi } from "@intentic/extension-api";
 import { computed, nextTick, ref, watchEffect } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { deployBadge, deploymentsBadge, watchConnections } from "./attention";
+import { deploymentsBadge, watchConnections } from "./attention";
 import { bindHost } from "./host";
 import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
 
@@ -68,7 +68,7 @@ describe(`watchConnections`, () => {
         await vi.waitFor(() => expect(asked).toHaveLength(1));
 
         expect(asked[0]).toBe(`komodo/production/overview`);
-        expect(deployBadge(`production`)).toBeUndefined();
+        expect(deploymentsBadge()).toBeUndefined();
 
         // Same connection again: already watched, so no second round trip.
         watchConnections([`production`]);
@@ -96,7 +96,7 @@ describe(`watchConnections`, () => {
 
         watchConnections([`production`]);
 
-        await vi.waitFor(() => expect(deployBadge(`production`)).toEqual({ mark: `exclamation-circle`, tone: `warning`, tooltip: `can't reach Komodo` }));
+        await vi.waitFor(() => expect(deploymentsBadge()).toEqual({ mark: `exclamation-circle`, tone: `warning`, tooltip: `can't reach Komodo` }));
         expect(asked).toEqual([]);
         expect(overviewQuery(`production`).queryKey).toEqual([`sandbox`, `komodo-overview`, `production`]);
     });

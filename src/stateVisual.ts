@@ -35,15 +35,6 @@ export const OUTCOME_LOOK: Record<DeployOutcomeWire, StateLook> = {
     unknown: STATE_LOOK.unknown,
 };
 
-// A host figure's tone at thresholds an operator already thinks in: quiet under 75, worth noticing past it, acting on
-// past 90. Undefined is the quiet case, which reads in the line's own ink.
-export const usageTone = (percent: number): Tone | undefined => {
-    if (percent >= 90) {
-        return `danger`;
-    }
-    return percent >= 75 ? `warning` : undefined;
-};
-
 // Repository's last segment and tag only: a stack's services share a long registry prefix that would otherwise bury
 // what differs. Full reference moves to the tooltip.
 export const imageLabel = (image: string): string => image.split(`/`).at(-1) ?? image;

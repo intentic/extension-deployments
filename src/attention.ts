@@ -7,7 +7,7 @@ import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
 
 // Rail badge source: module state owned by activate(), not the view, so it updates even while nobody is looking at
 // Deployments. Polled per connection, since a sandbox can hold multiple Komodo capabilities; the one rail tile sums them
-// (deploymentsBadge), and the view's connection picker reads each one's own (deployBadge).
+// (deploymentsBadge).
 
 // Not a sandboxRef: written from inside the render computed, so a reactive ref here would self-loop.
 const watched = sandboxValue<readonly string[]>(() => []);
@@ -59,42 +59,9 @@ const unreachableName = (connection: string): string => {
     return watched.value.filter((watchedConnection) => !isDeviceConnection(watchedConnection)).length > 1 ? `Komodo ${connection}` : `Komodo`;
 };
 
-// A deploy actually in progress, which is `deploying` alone: Komodo's `running` is a container that is UP, the resting
-// state of a healthy board, and a mark lit by that would never go out. Not seen-gated like the incident count below —
-// there is nothing to acknowledge, it clears itself when the deploy lands — and never suppressed by an incident, since
-// "the fix is already going out" is exactly what the reader wants to know while looking at a red board.
-const deployingNote = (board: DeployOverviewResponse): string | undefined => {
-    const deploying = board.resources.filter((resource) => resource.state === `deploying`).length;
-    return deploying === 0 ? undefined : `${deploying} deploying`;
-};
-
-// Unreachable gets a `warning` mark, never `danger`: a network blip reading as "production is down" would burn the
-// rail's one truly urgent colour. Seen-gated like everything else, so it stops once the view has been opened.
-export const deployBadge = (capability: string): ViewBadge | undefined => {
-    const board = boards.value.get(capability);
-    if (board === undefined) {
-        return undefined;
-    }
-    if (!board.reachable) {
-        // No running mark on this path: the last known board is a memory, and a deploy it remembers may well be over.
-        return board.seenAt === undefined ? { mark: `exclamation-circle`, tone: `warning`, tooltip: `can't reach ${unreachableName(capability)}` } : undefined;
-    }
-    const running = deployingNote(board);
-    const unseen = topTier(unseenIncidents(incidents(board.alerts), board.seenAt));
-    if (unseen.length === 0) {
-        return running === undefined ? undefined : { running };
-    }
-    return {
-        count: unseen.length,
-        tone: unseen[0]?.tone ?? `info`,
-        tooltip: incidentTooltip(unseen),
-        ...(running === undefined ? {} : { running }),
-    };
-};
-
 // The one tile's badge over every connected Komodo. Still one number of one tier: the worst tier unseen anywhere, counted
 // across connections, so two estates' outages add up while an update on staging never inflates production's "down".
-// With several connections the tooltip names which one, since the reader has to pick it in the view's switcher.
+// With several connections the tooltip names which one, since the view it opens lists them all.
 export const deploymentsBadge = (): ViewBadge | undefined => {
     const connections = watched.value;
     const several = connections.length > 1;
@@ -108,11 +75,17 @@ export const deploymentsBadge = (): ViewBadge | undefined => {
             continue;
         }
         if (!board.reachable) {
+            // A `warning` mark below, never `danger`: a network blip reading as "production is down" would burn the rail's
+            // one truly urgent colour. Seen-gated, so it stops once the view has been opened. Nothing is said to be
+            // deploying either: the last known board is a memory, and a deploy it remembers may well be over.
             if (board.seenAt === undefined) {
                 unreachable.push(capability);
             }
             continue;
         }
+        // `deploying` alone: Komodo's `running` is a container that is UP, the resting state of a healthy board, and a
+        // mark lit by that would never go out. Not seen-gated, since it clears itself when the deploy lands, and kept
+        // beside an incident: "the fix is already going out" is what the reader of a red board wants to know.
         deploying += board.resources.filter((resource) => resource.state === `deploying`).length;
         for (const incident of unseenIncidents(incidents(board.alerts), board.seenAt)) {
             unseen.push({ capability, incident });

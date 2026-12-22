@@ -30,8 +30,8 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   stack already uses (git-backed, defined in Komodo, or another folder's) is refused rather than repointed.
 - Read and drive the compose stacks on a paired computer (a device card) through the daemon's device-stack routes, each
   naming the folder its compose project runs from (a repository's own dev stack reads apart from a deploy). The
-  computer's Intentic sandboxes are never stacks on it (Devices drives them), but its frame counts them, named on
-  hover, read from the daemon's device list, with the way to Devices. A workspace
+  computer's Intentic sandboxes are never stacks on it (Devices drives them), but the line its name heads counts them,
+  named on hover, read from the daemon's device list, with the way to Devices. A workspace
   repository deploys there too: its committed HEAD is packed in the sandbox, carried over the device link and
   started with `docker compose up -d --build`. A `.env` beside the stack on the computer is never sent or overwritten;
   "Set up its .env with the agent" starts a turn that fills it from stored secrets, through the secret gates a turn has.
@@ -116,20 +116,24 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
 - [src/server/device-operations.ts](src/server/device-operations.ts): what a device board started and how it ended.
 - [src/server/tools.ts](src/server/tools.ts): the agent's `deployments` tools.
 - [src/DeploymentsView.vue](src/DeploymentsView.vue): the view, composed. [src/estate.ts](src/estate.ts) is its
-  arithmetic, pure and tested: every computer as a frame of stacks, an environment in place of the raw stack it
-  manages, a stopped sibling beside running ones read as trouble, what is wrong in words, how dense the map can afford
-  to be, and what the URL names. [src/tape.ts](src/tape.ts) is the change tape's: one lane per stack that moved, who did
-  each thing. [src/useEstate.ts](src/useEstate.ts) reads every board at once and the stack inspector's five reads.
-- [src/map/](src/map/): the map. A [MachineFrame](src/map/MachineFrame.vue) per computer holds a
-  [StackPlate](src/map/StackPlate.vue) per stack, its edge a [ServiceBar](src/map/ServiceBar.vue) cut one segment per
-  service ([serviceLook.ts](src/map/serviceLook.ts)); [EstateMap](src/map/EstateMap.vue) lays them out as frames, lines or
-  cells by how many there are; [ChangeTape](src/map/ChangeTape.vue) is what changed;
-  [PipelinesLens](src/map/PipelinesLens.vue) is the repositories' view of the same stacks, with Promote on the arrow.
+  arithmetic, pure and tested: every computer with its stacks, an environment in place of the raw stack it manages, a
+  stopped sibling beside running ones read as trouble, what is wrong in words with the reason it was given, what needs
+  somebody (a computer that cannot be read and a disk past 90% count too), what the index counts, what a scope or a
+  search shows, and what the URL names. [src/changes.ts](src/changes.ts) is the list of changes: newest first, a run of
+  the same thing on one stack told once, who did it, and where the reader last looked.
+  [src/usage.ts](src/usage.ts) says when a figure is worth noticing.
+  [src/useEstate.ts](src/useEstate.ts) reads every board at once and the stack inspector's five reads.
+- [src/board/](src/board/): what the view is drawn with. [EstateRail](src/board/EstateRail.vue) is the index beside the
+  page, a picker on a phone. A [MachineGroup](src/board/MachineGroup.vue) per computer heads its rows with the
+  [room it has left](src/board/RoomMeter.vue), and a [StackRow](src/board/StackRow.vue) per stack names its services, what
+  it runs and since when, with what is wrong under it ([StackMark](src/board/StackMark.vue) is its state,
+  [serviceLook.ts](src/board/serviceLook.ts) a service's). [ChangeFeed](src/board/ChangeFeed.vue) is what changed;
+  [Pipelines](src/board/Pipelines.vue) is one repository's stacks in promotion order, with Promote on the arrow.
 - [src/inspector/](src/inspector/): one stack, opened. [StackInspector](src/inspector/StackInspector.vue) holds its
   step, its facts and its [services](src/inspector/ServicesTable.vue) with live figures and a shell each, over four
   tabs: [Logs](src/inspector/LogsTab.vue) (lines picked for the agent, [logLines.ts](src/inspector/logLines.ts)),
   [Files](src/inspector/FilesTab.vue), [Config](src/inspector/ConfigTab.vue) and [History](src/inspector/HistoryTab.vue).
-  A new thing to see inside a stack is a new tab here, never something more on the map.
+  A new thing to see inside a stack is a new tab here, never something more on the list.
 - [src/DeployDialog.vue](src/DeployDialog.vue): deploying a repo to a computer, both picked in it.
 - [src/useDeploymentBoard.ts](src/useDeploymentBoard.ts), the board's data: what is running, where, and how it is doing.
   [src/overviewQuery.ts](src/overviewQuery.ts) is the one cache key the view and the rail badge both read a board by.
@@ -197,8 +201,8 @@ declare nothing makes no daemon call at all, and the CI feed is open only while 
 that passed while the feed was down is caught up from `/ci/runs` when it opens again; CI deploys a commit to a stack at
 most once, and never one older than what the stack runs or waits on (ancestry read with git after a fetch).
 
-**Deployments on a computer's frame.** A computer's frame shows the deployments it runs as its stacks (and
-one of a computer that does not resolve gets a frame of its own, so its problem is seen somewhere), narrowed to the
+**Deployments among a computer's stacks.** A computer lists the deployments it runs as its stacks (and one of a
+computer that does not resolve gets a group of its own, so its problem is seen somewhere), narrowed to the
 open project; the raw stack of the same name on that computer gives way to it, and a repository with a manifest is no longer offered as a plain
 compose deploy. A workspace whose repositories declare nothing sees no change at all.
 
@@ -228,15 +232,24 @@ programs this sandbox sends". A refusal reaches the board in the computer's word
 stacks (no `stacks` feature) says to update it.
 
 **One tile, every connection at once (2026-12-16).** Every Komodo and every paired computer shares the one
-Deployments tile, and the view draws them all together: a frame per computer (a Komodo's servers each get one), so
+Deployments tile, and the view draws them all together: a group per computer (a Komodo's servers each get one), so
 "what runs where" is one look rather than a picker per connection. Each connection still keeps its own seen mark: the
-tile's badge adds up what every connection owes, opening the view reads them all, and the change tape draws a dashed
-line where the oldest of those marks stood.
+tile's badge adds up what every connection owes, opening the view reads them all, and the list of changes draws a line
+where the oldest of those marks stood.
 
-**The view's addresses.** `?open=<connection>/<stack id>` opens a stack in the inspector, with `&service=` and
-`&tab=` (`files`, `config`, `history`; logs by default); `?lens=pipelines` switches to the repositories' view and
-`?window=` sets how far back the tape reaches (`1h`, `7d`, `30d`; `24h` by default). The map folds into a rail beside
-the inspector when the pane is wide enough, and gives the inspector the page when it is not. A shell opens through the
+**An index beside a list (2026-12-22).** Until then the page was a map: a plate per stack, its edge a bar cut one
+segment per service, over a tape of dots. Most of its ink was unnamed green meaning "fine", a failure was said four
+times and its reason nowhere, a nearly full disk sat at a card's foot, and opening a stack folded the map into a second,
+different rail. Now the index stays where it is, whatever is open. It narrows the page and never gates it: the page opens on
+every computer, one with a broken stack first, and does not reopen where it was left, since a page asked "is anything broken?"
+would then answer for one computer. A computer in the index carries a point when it or a stack on it needs somebody; its
+count is its stacks. Only the disk turns red: memory and CPU run high on a computer that is simply working.
+
+**The view's addresses.** `?show=` narrows the page to `needs`, `stopped`, one computer (its connection, or
+`<komodo>#<server>`) or one repository's pipeline (`repo:<repo>`); without it, or naming something gone, the page shows
+everything. `?open=<connection>/<stack id>` opens a stack in the inspector, in the list's place, with `&service=` and `&tab=`
+(`files`, `config`, `history`; logs by default). `?window=` sets how far back the changes reach (`1h`, `7d`, `30d`; `24h`
+by default). `?lens=pipelines`, the address of every pipeline until 2026-12-22, lands on the first. A shell opens through the
 host's `api.terminal.openDevice` (extension API 2.80), read off the host at runtime because the published SDK this
 builds against predates it; an older host says it cannot yet.
 

@@ -25,7 +25,7 @@ import { host } from "./host";
 import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
 
 // THE ESTATE'S READS: every connection's board at once (each under the key the rail badge reads it by, so neither asks
-// twice), the deploy records in the tape's window, the pipelines, and what the inspector reads of the one stack it has
+// twice), the deploy records in the changes' window, the pipelines, and what the inspector reads of the one stack it has
 // open. Every read goes through `api.sandbox.query`, so the view draws its wait and its failure with <Await>.
 
 const post = (payload: Readonly<Record<string, unknown>>): RequestInit => ({
@@ -79,13 +79,13 @@ export const deployRepo = async (connection: string, input: { repo: string; stac
     await host().backend.json(`${connectionRoutes(connection)}/deploy`, post(input));
 };
 
-/** Every managed deploy record of the last `windowMs`, for the tape. */
+/** Every managed deploy record of the last `windowMs`, for the list of changes. */
 export function useRecordsWithin(windowMs: () => number, enabled: () => boolean) {
     const api = host();
     const { loaded, query } = api.sandbox.query({
-        // Under the environments' key, so a press that invalidates them redraws the tape as well. Named by the window's
+        // Under the environments' key, so a press that invalidates them redraws the changes as well. Named by the window's
         // length, its start worked out as each read goes out: a key holding the start is a new entry every minute, an
-        // empty tape until it answers and the whole window's records kept once more each time.
+        // empty list until it answers and the whole window's records kept once more each time.
         queryKey: computed(() => [...api.sandbox.key(`deploy-environments`), `within`, String(windowMs())]),
         queryFn: async (): Promise<EnvironmentRecordsResponse> =>
             EnvironmentRecordsResponseSchema.parse(await api.backend.json(`environments/records?since=${Math.floor((Date.now() - windowMs()) / 60_000) * 60_000}`)),

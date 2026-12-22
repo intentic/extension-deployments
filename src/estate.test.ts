@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 import { type DeployOverviewResponse, DeployOverviewResponseSchema } from "./contract";
 import { DeployEnvironmentWireSchema } from "./deploysWire";
-import { type BoardRead, densityFor, estateOf, lensOf, matches, serviceState, statusWords, tabOf } from "./estate";
+import { ALL, type BoardRead, type Estate, estateOf, machineTone, matches, scopeOf, serviceState, showOf, statusWords, tabOf, tallyOf, viewOf } from "./estate";
 
-// The estate's arithmetic: every computer drawn at once, a managed environment in place of the raw stack it manages,
+// The estate's arithmetic: every computer at once, a managed environment in place of the raw stack it manages,
 // and a stopped sibling beside running ones reading as trouble, never as "running".
 
 const board = (over: Partial<Record<string, unknown>>): DeployOverviewResponse =>
@@ -25,7 +25,7 @@ const all = () => true;
 
 test("a service that exited beside running siblings makes its stack unhealthy, in words", () => {
     // z440's shinobi-society-staging, 2026-12-16: `game` Exited (0) seven days ago while its siblings ran, and the old
-    // board said "running". The backend now calls it failing; the plate says what happened.
+    // board said "running". The backend now calls it failing; the row says what happened.
     const estate = estateOf({
         reads: [
             read(`device:z440`, {
@@ -43,11 +43,28 @@ test("a service that exited beside running siblings makes its stack unhealthy, i
     });
     const part = estate.stacks[0];
     expect(part?.state).toBe(`unhealthy`);
-    expect(part?.problems).toEqual([`game exited 7 days ago`]);
+    expect(part?.problems).toEqual([{ words: `game exited 7 days ago` }]);
+    expect(part?.tone).toBe(`danger`);
     expect(part?.resting).toBe(false);
 });
 
-test("every computer is a frame, worst stack first, and a stack down on purpose folds away", () => {
+test("a computer with a broken stack leads, one with nothing to list goes last, and a milder problem moves nothing", () => {
+    const up = (name: string) => stack(name, `running`, [{ name: `a`, state: `up` }]);
+    const estate = estateOf({
+        reads: [
+            { connection: `komodo`, board: undefined, failed: `connect ECONNREFUSED` },
+            read(`device:fine`, { resources: [up(`one`)] }),
+            read(`device:full`, { resources: [up(`two`)], servers: [{ id: `full`, name: `full`, state: `ok`, cpuPercent: 1, memPercent: 1, diskPercent: 96, url: `` }] }),
+            read(`device:broken`, { resources: [stack(`three`, `unhealthy`, [{ name: `b`, state: `failing`, status: `Up 2 hours (unhealthy)` }])] }),
+        ],
+        environments: [],
+        manifestErrors: [],
+        inProject: all,
+    });
+    expect(estate.machines.map((machine) => machine.key)).toEqual([`device:broken`, `device:fine`, `device:full`, `komodo`]);
+});
+
+test("every computer is listed, worst stack first, and a stack down on purpose folds away", () => {
     const estate = estateOf({
         reads: [
             read(`device:z440`, {
@@ -67,7 +84,7 @@ test("every computer is a frame, worst stack first, and a stack down on purpose 
     const z440 = estate.machines[0];
     expect(z440?.stacks.map((part) => part.name)).toEqual([`beta`, `alpha`]);
     expect(z440?.resting.map((part) => part.name)).toEqual([`old`]);
-    expect(z440?.worst).toBe(`unhealthy`);
+    expect(z440 === undefined ? undefined : machineTone(z440)).toBe(`danger`);
     expect(estate.machines[1]).toMatchObject({ reachable: false, reason: `omen is offline`, reading: false });
 });
 
@@ -106,7 +123,7 @@ test("the open project hides other repositories' environments and counts them on
     expect(estate.manifestErrors).toEqual([]);
 });
 
-test("a Komodo is one frame per server, plus one for what it has not placed", () => {
+test("a Komodo is one computer per server, plus one for what it has not placed", () => {
     const estate = estateOf({
         reads: [
             read(`komodo`, {
@@ -143,12 +160,133 @@ test("Docker's status prose reads the way a person says it", () => {
     expect(statusWords(undefined)).toBeUndefined();
 });
 
-test("the map draws less of each thing as computers grow, not everything smaller", () => {
-    expect(densityFor(1)).toBe(`frames`);
-    expect(densityFor(6)).toBe(`frames`);
-    expect(densityFor(7)).toBe(`lines`);
-    expect(densityFor(40)).toBe(`lines`);
-    expect(densityFor(41)).toBe(`cells`);
+const RUNNING = [{ name: `web`, state: `up`, status: `Up 2 days` }];
+const at = (iso: string): number => Date.parse(iso);
+
+test("a failed deploy over a healthy stack is a need, with when it failed and the first line of why", () => {
+    const environment = DeployEnvironmentWireSchema.parse({
+        repo: `shop`,
+        stack: `shop-prod`,
+        device: `z440`,
+        deviceId: `z440`,
+        state: `running`,
+        current: { id: `d1`, repo: `shop`, stack: `shop-prod`, device: `z440`, commit: `aaaaaaaa1`, trigger: { kind: `ci` }, outcome: `succeeded`, queuedAt: `2026-12-14T08:00:00.000Z`, endedAt: `2026-12-14T08:02:00.000Z` },
+        latest: {
+            id: `d2`,
+            repo: `shop`,
+            stack: `shop-prod`,
+            device: `z440`,
+            commit: `bbbbbbbb2`,
+            trigger: { kind: `ci` },
+            outcome: `failed`,
+            queuedAt: `2026-12-22T07:00:00.000Z`,
+            endedAt: `2026-12-22T07:50:00.000Z`,
+            error: `\npull access denied for ghcr.io/shop/web\nmore of the output`,
+        },
+    });
+    const estate = estateOf({
+        reads: [read(`device:z440`, { resources: [stack(`shop-prod`, `running`, RUNNING)] })],
+        environments: [environment],
+        manifestErrors: [],
+        inProject: all,
+    });
+    expect(estate.stacks[0]).toMatchObject({
+        state: `running`,
+        tone: `warning`,
+        commit: `aaaaaaaa1`,
+        problems: [{ words: `Last deploy failed`, at: at(`2026-12-22T07:50:00.000Z`), cause: `pull access denied for ghcr.io/shop/web` }],
+    });
+});
+
+test("an open incident with no service to blame still says what happened", () => {
+    const estate = estateOf({
+        reads: [
+            read(`device:z440`, {
+                resources: [stack(`shop`, `running`, RUNNING)],
+                alerts: [{ id: `a`, type: `StackStateChange`, level: `critical`, resolved: false, ts: 5, resource: `shop`, to: `exited` }],
+            }),
+        ],
+        environments: [],
+        manifestErrors: [],
+        inProject: all,
+    });
+    expect(estate.stacks[0]).toMatchObject({ tone: `danger`, incident: true, problems: [{ words: `Went exited`, at: 5 }] });
+});
+
+const mixed = (): Estate =>
+    estateOf({
+        reads: [
+            read(`device:z440`, {
+                resources: [stack(`alpha`, `running`, RUNNING), stack(`beta`, `unhealthy`, [{ name: `b`, state: `failing`, status: `Up 2 hours (unhealthy)` }]), stack(`old`, `stopped`, [])],
+            }),
+            read(`device:omen`, {
+                resources: [stack(`cache`, `running`, [{ name: `minio`, state: `up` }])],
+                servers: [{ id: `omen`, name: `omen`, state: `ok`, diskUsedBytes: 911, diskTotalBytes: 953, memUsedBytes: 95, memTotalBytes: 100, url: `` }],
+            }),
+            read(`device:marta`, {}),
+            { connection: `komodo`, board: undefined, failed: `Komodo did not answer` },
+        ],
+        environments: [],
+        manifestErrors: [],
+        inProject: all,
+    });
+
+test("a nearly full disk and a computer that cannot be read are needs of their own; busy memory is not", () => {
+    const estate = mixed();
+    expect(estate.machines.map((machine) => [machine.name, machine.needs.map((need) => need.kind)])).toEqual([
+        [`z440`, []],
+        [`omen`, [`disk`]],
+        [`marta`, []],
+        [`komodo`, [`unreachable`]],
+    ]);
+    expect(tallyOf(estate)).toEqual({ all: 4, needs: 3, stopped: 1, worst: `danger` });
+});
+
+test("what each scope lists: everything leaves out empty computers, needs keeps only what is wrong", () => {
+    const estate = mixed();
+    const listed = (scope: Parameters<typeof viewOf>[1], query = ``) =>
+        viewOf(estate, scope, query).map((view) => [view.machine.name, view.stacks.map((part) => part.name), view.resting.map((part) => part.name)]);
+    expect(listed(ALL)).toEqual([
+        [`z440`, [`beta`, `alpha`], [`old`]],
+        [`omen`, [`cache`], []],
+        [`komodo`, [], []],
+    ]);
+    expect(listed({ kind: `needs` })).toEqual([
+        [`z440`, [`beta`], []],
+        [`omen`, [], []],
+        [`komodo`, [], []],
+    ]);
+    expect(listed({ kind: `stopped` })).toEqual([[`z440`, [`old`], []]]);
+    expect(listed({ kind: `computer`, key: `device:marta` })).toEqual([[`marta`, [], []]]);
+});
+
+test("a search is over every computer, whatever the page was narrowed to, and finds stopped stacks", () => {
+    const names = viewOf(mixed(), { kind: `computer`, key: `device:omen` }, `old`).flatMap((view) => view.stacks.map((part) => part.name));
+    expect(names).toEqual([`old`]);
+});
+
+test("incidents about nothing listed are said by the computer whose board has them, or on their own for a Komodo", () => {
+    const estate = estateOf({
+        reads: [
+            read(`device:z440`, { alerts: [{ id: `a`, type: `StackStateChange`, level: `critical`, resolved: false, ts: 1, resource: `removed`, to: `unhealthy` }] }),
+            read(`komodo`, {
+                servers: [{ id: `s1`, name: `hetzner`, state: `ok`, url: `` }],
+                alerts: [
+                    { id: `b`, type: `BuildFailed`, level: `critical`, resolved: false, ts: 2, resource: `site` },
+                    { id: `c`, type: `ServerUnreachable`, level: `critical`, resolved: false, ts: 3, server: `hetzner` },
+                ],
+            }),
+        ],
+        environments: [],
+        manifestErrors: [],
+        inProject: all,
+    });
+    expect(estate.machines.map((machine) => [machine.name, machine.needs])).toEqual([
+        [`z440`, [{ kind: `alert`, tone: `danger`, words: `removed unhealthy` }]],
+        [`hetzner`, [{ kind: `alert`, tone: `danger`, words: `hetzner is unreachable` }]],
+    ]);
+    expect(estate.loose.map((incident) => incident.summary)).toEqual([`site failed`]);
+    expect(tallyOf(estate).needs).toBe(3);
 });
 
 test("find answers by stack, service, image, computer and repository", () => {
@@ -172,6 +310,11 @@ test("the URL's words fall back to the defaults on anything else", () => {
     expect(tabOf(`files`)).toBe(`files`);
     expect(tabOf(`shell`)).toBe(`logs`);
     expect(tabOf(undefined)).toBe(`logs`);
-    expect(lensOf(`pipelines`)).toBe(`pipelines`);
-    expect(lensOf(`map`)).toBe(`machines`);
+});
+
+test("a scope reads back from the URL as it was written", () => {
+    for (const scope of [ALL, { kind: `needs` }, { kind: `stopped` }, { kind: `computer`, key: `device:z440` }, { kind: `repo`, repo: `shop` }] as const) {
+        expect(scopeOf(showOf(scope))).toEqual(scope);
+    }
+    expect(showOf(ALL)).toBeUndefined();
 });

@@ -1,7 +1,7 @@
-<!-- THE SAME STACKS, BY WHERE A COMMIT TRAVELS: each repository that declares stacks, from its HEAD through every stage it
-     deploys to, a stage drawn after the one it follows. What moves a commit along sits on the arrow into each stage (CI,
-     after another stack, newer images, by hand), with how far behind the stage is and the press that closes the gap:
-     Promote from the stage before, or Deploy HEAD. A press that is held says why, there. A stage opens on the map. -->
+<!-- ONE REPOSITORY'S STACKS, BY WHERE A COMMIT TRAVELS: from its HEAD through every stage it deploys to, a stage drawn after
+     the one it follows. What moves a commit along sits on the arrow into each stage (CI, after another stack, newer
+     images, by hand), with how far behind the stage is and the press that closes the gap: Promote from the stage before,
+     or Deploy HEAD. A press that is held says why, there. A stage opens its stack. -->
 <script setup lang="ts">
 import { Await, Button, ConfirmDialog, Icon, timeAgo, toneInk } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
@@ -12,7 +12,8 @@ import type { StackPart } from "../estate";
 import { STATE_LOOK, stateInk } from "../stateVisual";
 import { usePipelines } from "../useEstate";
 
-const { stacks, environments, busyOn } = defineProps<{
+const { repo, stacks, environments, busyOn } = defineProps<{
+    repo: string;
     stacks: readonly StackPart[];
     environments: readonly DeployEnvironmentWire[];
     busyOn: (environment: DeployEnvironmentWire) => boolean;
@@ -24,6 +25,7 @@ const emit = defineEmits<{
 }>();
 
 const pipelines = usePipelines(() => true);
+const ofRepo = (all: readonly Pipeline[]): Pipeline[] => all.filter((pipeline) => pipeline.repo === repo);
 
 const environmentOf = (repo: string, stack: string): DeployEnvironmentWire | undefined =>
     environments.find((environment) => environment.repo === repo && environment.stack === stack);
@@ -50,7 +52,7 @@ const columns = (pipeline: Pipeline): PipelineStage[][] => {
     return out.filter((column) => column !== undefined);
 };
 
-const VIA: Record<PipelineStage[`via`], string> = { ci: `CI deploys`, after: `deploys after`, registry: `newer images`, manual: `by hand` };
+const VIA: Record<PipelineStage[`via`], string> = { ci: `CI deploys`, after: `deploys after it`, registry: `newer images`, manual: `by hand` };
 
 /** What the arrow into a stage offers: the press that closes its gap, or why that press is held. */
 interface Gap {
@@ -112,12 +114,12 @@ const stageLook = (pipeline: Pipeline, stage: PipelineStage) => {
 <template>
     <Await :of="pipelines" label="Reading where commits travel">
         <template #default="{ data }">
-            <p v-if="data.pipelines.length === 0" class="py-6 text-sm text-muted">
-                No repository declares stacks yet. A repository's <span class="font-mono">.intentic/stacks.json</span> names where it deploys; its line of stages draws here.
+            <p v-if="ofRepo(data.pipelines).length === 0" class="py-6 text-sm text-muted">
+                {{ repo }} declares no stacks. Its <span class="font-mono">.intentic/stacks.json</span> names where it deploys; its line of stages draws here.
             </p>
             <div class="flex min-w-0 flex-col gap-6">
-                <section v-for="pipeline in data.pipelines" :key="pipeline.repo" class="flex min-w-0 flex-col gap-2" :aria-label="pipeline.repo">
-                    <h2 class="font-mono text-sm text-content">{{ pipeline.repo }}</h2>
+                <section v-for="pipeline in ofRepo(data.pipelines)" :key="pipeline.repo" class="flex min-w-0 flex-col gap-2" :aria-label="pipeline.repo">
+                    <h2 class="text-sm font-medium text-content">{{ pipeline.repo }}</h2>
                     <div class="flex min-w-0 items-start gap-0 overflow-x-auto pb-1">
                         <!-- HEAD: what a deploy from the repository would carry. -->
                         <div class="ui-card flex w-44 shrink-0 flex-col gap-1">
@@ -130,7 +132,10 @@ const stageLook = (pipeline: Pipeline, stage: PipelineStage) => {
                             <div v-for="stage in column" :key="stage.stack" class="flex items-stretch">
                                 <!-- The arrow in: how a commit gets here, how far behind it is, and the press that closes it. -->
                                 <div class="flex w-28 shrink-0 flex-col items-center justify-center gap-1 px-2 text-center text-2xs text-subtle">
-                                    <span v-if="stage.from" class="line-clamp-2 w-full break-words">{{ VIA[stage.via] }} {{ stage.via === `after` ? stage.from : `` }}</span>
+                                    <!-- The stage it follows is the one the arrow leaves, unless several stand there. -->
+                                    <span v-if="stage.via === `after` && (columns(pipeline)[index - 1]?.length ?? 0) > 1" class="line-clamp-2 w-full break-words" v-tooltip.overflow="stage.from">
+                                        after {{ stage.from }}
+                                    </span>
                                     <span v-else>{{ VIA[stage.via] }}</span>
                                     <span class="relative block h-px w-full bg-line-strong" aria-hidden="true">
                                         <Icon name="chevron-right" class="absolute -right-1.5 -top-1.5 text-xs text-line-strong" />
@@ -151,12 +156,12 @@ const stageLook = (pipeline: Pipeline, stage: PipelineStage) => {
                                         <span v-if="gap?.held" :class="toneInk(`warning`)">held: {{ gap.held }}</span>
                                     </template>
                                 </div>
-                                <!-- The stage, as its plate says it. -->
+                                <!-- The stage, as its row on the list says it. -->
                                 <template v-for="seen in [stageLook(pipeline, stage)]" :key="`stage`">
                                     <button
                                         type="button"
-                                        class="ui-card flex w-44 shrink-0 flex-col gap-1 text-left transition-colors hover:bg-content/5"
-                                        :class="seen.part?.state === `unhealthy` ? `bg-danger/5` : (seen.part?.problems.length ?? 0) > 0 ? `bg-warning/5` : ``"
+                                        class="ui-card flex w-56 shrink-0 flex-col gap-1 text-left transition-colors hover:bg-content/5"
+                                        :class="seen.part?.tone === `danger` ? `bg-danger/5` : seen.part?.tone === `warning` ? `bg-warning/5` : ``"
                                         :disabled="seen.part === undefined"
                                         @click="seen.part && emit(`open`, seen.part)"
                                     >
@@ -164,8 +169,8 @@ const stageLook = (pipeline: Pipeline, stage: PipelineStage) => {
                                         <span class="truncate text-2xs text-subtle">{{ stage.deviceId ?? stage.device }}</span>
                                         <span v-if="stage.commit" class="font-mono text-xs text-content">{{ shortCommit(stage.commit) }}</span>
                                         <span v-else class="text-xs text-muted">not deployed yet</span>
-                                        <span v-if="seen.part && seen.part.problems.length > 0" class="truncate text-2xs" :class="toneInk(seen.part.state === `unhealthy` ? `danger` : `warning`)">
-                                            {{ seen.part.problems[0] }}
+                                        <span v-if="seen.part && seen.part.problems.length > 0" class="truncate text-2xs" :class="toneInk(seen.part.tone ?? `warning`)" v-tooltip.overflow="seen.part.problems[0]?.words">
+                                            {{ seen.part.problems[0]?.words }}
                                         </span>
                                         <span v-else-if="seen.look && seen.part" class="inline-flex items-center gap-1 text-2xs" :class="stateInk(seen.part.state)">
                                             <Icon :name="seen.look.icon" :spin="seen.look.spin" />

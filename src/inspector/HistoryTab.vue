@@ -7,7 +7,7 @@ import type { DeployAlert, DeployOperation } from "../contract";
 import type { DeployEnvironmentWire, DeployRecordWire } from "../deploysWire";
 import { recordOrigin, recordSeconds, recordTime, shortCommit } from "../environments";
 import { OUTCOME_LOOK } from "../stateVisual";
-import { BY_WORDS, recordBy } from "../tape";
+import { BY_WORDS, recordBy } from "../changes";
 import { useEnvironmentHistory } from "../useEnvironments";
 
 const { environment, stack, operations, alerts, busy } = defineProps<{
