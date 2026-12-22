@@ -29,7 +29,7 @@ const {
         const next = new Map(previous);
         for (const capability of watched.value) {
             try {
-                next.set(capability, await api.sandbox.fetch({ ...overviewQuery(capability), staleTime: OVERVIEW_POLL_MS }));
+                next.set(capability, await api.sandbox.fetch({ ...overviewQuery(capability, { glance: true }), staleTime: OVERVIEW_POLL_MS }));
             } catch {
                 // Failed fetch: this connection keeps its last known board.
             }

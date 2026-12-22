@@ -233,6 +233,17 @@ describe("the monitor", () => {
         expect(daemon.messages.map((message) => message.type)).toEqual(["stack_unhealthy", "stack_recovered"]);
     });
 
+    test("a pass reads who the computers are from what the daemon holds, never asking one to report for it", async () => {
+        await stackRepo(root, "shop", [STACK]);
+        const daemon = fakeDaemon({ stacks: () => [listed("web", [service("running")])] });
+        const { watch, engine } = watchFixture(root, daemon);
+        await engine.settled((await engine.enqueue({ repo: "shop", stack: "web", trigger: { kind: "manual" } })).id);
+        await watch.pass({ hosts: true });
+        const lists = daemon.calls.filter((call) => call.path === "/system/devices");
+        expect(lists.length).toBeGreaterThan(0);
+        expect(lists.every((call) => call.query["held"] === "true")).toBe(true);
+    });
+
     test("a computer that is not connected reads unreachable and tells nothing", async () => {
         await stackRepo(root, "shop", [STACK]);
         const daemon = fakeDaemon({ devices: [{ ...ROG, online: false }] });

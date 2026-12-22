@@ -62,6 +62,8 @@ export const managedOutcomeOf = (status: number, body: string): ManagedOutcome =
 export type StackOp = "up" | "restart" | "start" | "stop" | "pull";
 
 export interface DeploysDaemon {
+    // Which computers are paired and connected, and what their agents can do, as the daemon holds it: the watch asks every
+    // minute, day and night, and an unheld read has every connected computer describe itself and list its containers.
     readonly devices: () => Promise<readonly DeviceRowWire[]>;
     readonly stacks: (id: string) => Promise<DeviceStacks>;
     readonly op: (id: string, name: string, op: StackOp) => Promise<string>;
@@ -108,7 +110,7 @@ export const daemonDeploys = (request: DaemonRequest, lifetime?: AbortSignal): D
         );
     const device = (id: string): string => `/system/devices/${segment(id)}`;
     return {
-        devices: async () => (await call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS)).devices,
+        devices: async () => (await call("/system/devices?held=true", DevicesWireSchema, READ_DEADLINE_MS)).devices,
         stacks: (id) => call(`${device(id)}/stacks`, DeviceStacksSchema, READ_DEADLINE_MS),
         op: async (id, name, op) => (await call(`${device(id)}/stacks/${segment(name)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
         hostStats: (id) => call(`${device(id)}/host-stats`, HostStatsWireSchema, READ_DEADLINE_MS),

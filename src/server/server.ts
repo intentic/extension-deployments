@@ -267,7 +267,7 @@ export const activateServer = (api: ExtensionServerApi, _context: ExtensionServe
             });
         }),
         // One of the owner's own computers, through the daemon's device-stack routes (device-board.ts).
-        deviceOverview: i.deviceOverview.handler(({ input }) => board.overview(input.device)),
+        deviceOverview: i.deviceOverview.handler(({ input }) => board.overview(input.device, { glance: input.glance })),
         deviceAction: i.deviceAction.handler(({ input }) => board.action(input.device, input.id, input.action)),
         deviceLink: i.deviceLink.handler(async ({ input }) => {
             await store.link(deviceConnection(input.device), input.repo, input.stack);

@@ -16,6 +16,7 @@ import {
     type AgentRunChoice,
     type TallyItem,
     timeAgo,
+    useNow,
 } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
 import { deployBadge, markDeploymentsSeen } from "./attention";
@@ -35,7 +36,7 @@ import { isPressing, press, pressFailure } from "./presses";
 import { laneKey, tapeOf, type TapeLane, type TapeWindow, WINDOW_MS, windowOf } from "./tape";
 import { startEnvironment, startFix } from "./useDeploymentBoard";
 import { useEnvironments } from "./useEnvironments";
-import { actOn, deployRepo, linkRepo, useEstateBoards, useRecordsSince } from "./useEstate";
+import { actOn, deployRepo, linkRepo, useEstateBoards, useRecordsWithin } from "./useEstate";
 
 // THE ESTATE, DRAWN ONCE (estate.ts has the why, 2026-12-16). Reading order:
 // 1. what needs you, as tinted strips over everything, each opening its stack
@@ -244,11 +245,9 @@ const openFound = (): void => {
 
 // ---- the tape -----------------------------------------------------------------------------------------------------
 
-const now = ref(Date.now());
-setInterval(() => (now.value = Date.now()), 60_000);
-const since = computed(() => now.value - WINDOW_MS[tapeWindow.value]);
-const records = useRecordsSince(
-    () => since.value,
+const now = useNow(true, 60_000);
+const records = useRecordsWithin(
+    () => WINDOW_MS[tapeWindow.value],
     () => lens.value === `machines` && opened.value === undefined,
 );
 const tape = computed(() =>

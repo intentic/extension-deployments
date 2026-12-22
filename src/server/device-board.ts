@@ -5,7 +5,7 @@ import { ORPCError } from "@orpc/server";
 import { type AgentTurnRequest, type PressedBy, selectedLogs, startBoardAgent } from "./agent-turn.js";
 import { type DeployAction, type DeployOverviewResponse, type DeployResource, deviceConnection } from "../contract.js";
 import type { DeployBy } from "../deploysWire.js";
-import type { DeviceDaemon, StackOp } from "./device-daemon.js";
+import { BOARD_LISTING_MS, type DeviceDaemon, GLANCE_LISTING_MS, type StackOp } from "./device-daemon.js";
 import type { DeviceOperations } from "./device-operations.js";
 import type { KomodoStore } from "./komodo-store.js";
 import { repoLinks, type RepoScanDeps } from "./komodo-repos.js";
@@ -66,14 +66,14 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
         return stack;
     };
 
-    const overview = async (device: string): Promise<DeployOverviewResponse> => {
+    const overview = async (device: string, { glance = false }: { glance?: boolean | undefined } = {}): Promise<DeployOverviewResponse> => {
         const connection = deviceConnection(device);
         const { links, ...rememberedBoard } = await deps.store.overview(connection, now());
         const repoDirs = await deps.repoDirs();
         const operations = [...deps.operations.list(connection)];
         const remembered = await deps.memory.memory(connection);
         // Read beside the stacks, and never what fails the board: a computer whose sandboxes could not be listed still shows them.
-        const sandboxesRead = (deps.daemon.sandboxes?.(device) ?? Promise.resolve(undefined)).catch((error: unknown) => {
+        const sandboxesRead = (deps.daemon.sandboxes?.(device, glance ? GLANCE_LISTING_MS : BOARD_LISTING_MS) ?? Promise.resolve(undefined)).catch((error: unknown) => {
             deps.log(`could not list the sandboxes on "${device}": ${errorMessage(error)}`);
             return undefined;
         });

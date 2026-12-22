@@ -7,7 +7,7 @@ import {
     type StackFiles, StackFilesSchema,
     type StackStats, StackStatsSchema,
 } from "../contract.js";
-import { DevicesWireSchema, type HostStatsWire, HostStatsWireSchema } from "../deploysWire.js";
+import { type DeviceRowWire, DevicesWireSchema, type HostStatsWire, HostStatsWireSchema } from "../deploysWire.js";
 import { type DeviceStacks, DeviceStacksSchema, sandboxesOf } from "./native-overview.js";
 
 // The daemon's device-stack routes (system.contract.ts: deviceStacks, deviceStackOp, deviceStackLogs, deployDeviceStack),
@@ -35,12 +35,19 @@ export interface DeviceDaemon {
     readonly op: (device: string, stack: string, op: StackOp) => Promise<string>;
     readonly logs: (device: string, stack: string, tail: number) => Promise<string>;
     readonly deploy: (device: string, stack: string, repo: string) => Promise<DeviceDeployed>;
-    // The Intentic sandboxes the computer runs, which its stack listing leaves out; undefined when nobody could look.
-    readonly sandboxes?: (device: string) => Promise<{ name: string; running: boolean }[] | undefined>;
+    // The Intentic sandboxes the computer runs, which its stack listing leaves out; undefined when nobody could look. Read
+    // from the daemon's list of every computer, asked again only once the one in hand is older than `maxAgeMs`.
+    readonly sandboxes?: (device: string, maxAgeMs: number) => Promise<{ name: string; running: boolean }[] | undefined>;
 }
 
 // Reading is a docker listing on the far side of a device link: seconds, or a minute on a loaded machine.
 const READ_DEADLINE_MS = 60_000;
+// One list answers for every computer, and reading it has the daemon ask each connected one again, so the boards of one
+// look (seven computers are seven overviews, one after another from the badge) read it once.
+export const BOARD_LISTING_MS = 5_000;
+// The rail badge looks every minute from each open window and draws no sandboxes. What it read is only the count an
+// opened board shows until its own read lands.
+export const GLANCE_LISTING_MS = 10 * 60_000;
 // This extra reading must not hold up the whole computer's board.
 const HOST_STATS_DEADLINE_MS = 3_000;
 // `pull` fetches images and `up` may start a dozen containers.
@@ -72,7 +79,13 @@ const refusalOf = (status: number, body: string): string => {
 
 const segment = encodeURIComponent;
 
-export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">): DeviceDaemon => {
+interface Listing {
+    readonly rows: Promise<readonly DeviceRowWire[]>;
+    /** When it was answered; absent while it is on the wire, when every asker joins it. */
+    at?: number;
+}
+
+export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">, now: () => number = Date.now): DeviceDaemon => {
     const call = async <T>(path: string, schema: z.ZodType<T>, deadlineMs: number, body?: unknown): Promise<T> => {
         const response = await api.daemon.request(path, {
             method: body === undefined ? "GET" : "POST",
@@ -85,6 +98,25 @@ export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">): DeviceDa
             throw new Error(refusalOf(response.status, text));
         }
         return schema.parse(JSON.parse(text));
+    };
+    let listing: Listing | undefined;
+    const listed = (maxAgeMs: number): Promise<readonly DeviceRowWire[]> => {
+        if (listing === undefined || (listing.at !== undefined && now() - listing.at >= maxAgeMs)) {
+            const read: Listing = { rows: call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS).then((answer) => answer.devices) };
+            listing = read;
+            read.rows.then(
+                () => {
+                    read.at = now();
+                },
+                () => {
+                    // Its askers hear why; the next one asks again.
+                    if (listing === read) {
+                        listing = undefined;
+                    }
+                },
+            );
+        }
+        return listing.rows;
     };
     const base = (device: string): string => `/system/devices/${segment(device)}/stacks`;
     const project = (device: string, stack: string): string => `${base(device)}/${segment(stack)}`;
@@ -99,6 +131,6 @@ export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">): DeviceDa
         op: async (device, stack, op) => (await call(`${project(device, stack)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
         logs: async (device, stack, tail) => (await call(`${project(device, stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS)).text,
         deploy: (device, stack, repo) => call(`${project(device, stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS, { repo }),
-        sandboxes: async (device) => sandboxesOf(device, (await call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS)).devices),
+        sandboxes: async (device, maxAgeMs) => sandboxesOf(device, await listed(maxAgeMs)),
     };
 };

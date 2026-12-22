@@ -8,6 +8,7 @@ import {
     DeviceFixParamSchema,
     DeviceLinkParamSchema,
     DeviceLogsParamSchema,
+    DeviceOverviewParamSchema,
     DeviceParamSchema,
     DeviceServiceParamSchema,
     DeviceStackParamSchema,
@@ -68,7 +69,7 @@ export const komodoContract = {
 // routes. Same answers as the Komodo routes above, so one view draws both. Every press answers at once; what it started
 // shows in the overview's `operations`, since a pull or a build outlasts any request.
 export const deviceContract = {
-    deviceOverview: oc.route({ method: "GET", path: "/device/{device}/overview" }).input(DeviceParamSchema).output(DeployOverviewResponseSchema),
+    deviceOverview: oc.route({ method: "GET", path: "/device/{device}/overview" }).input(DeviceOverviewParamSchema).output(DeployOverviewResponseSchema),
     deviceAction: oc.route({ method: "POST", path: "/device/{device}/action" }).input(DeviceActionParamSchema).output(OkSchema),
     deviceLink: oc.route({ method: "POST", path: "/device/{device}/link" }).input(DeviceLinkParamSchema).output(OkSchema),
     deviceLogs: oc.route({ method: "POST", path: "/device/{device}/logs" }).input(DeviceLogsParamSchema).output(DeployLogsResponseSchema),

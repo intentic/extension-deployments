@@ -22042,6 +22042,7 @@ var stackNameFor = (projectName) => {
 	return slug === "" ? "app" : slug;
 };
 var DeviceParamSchema = object({ device: string().min(1) });
+var DeviceOverviewParamSchema = DeviceParamSchema.extend({ glance: stringbool().optional() });
 var DeviceDeployParamSchema = object({
 	device: string().min(1),
 	repo: string().min(1),
@@ -22281,7 +22282,7 @@ var deviceContract = {
 	deviceOverview: oc$1.route({
 		method: "GET",
 		path: "/device/{device}/overview"
-	}).input(DeviceParamSchema).output(DeployOverviewResponseSchema),
+	}).input(DeviceOverviewParamSchema).output(DeployOverviewResponseSchema),
 	deviceAction: oc$1.route({
 		method: "POST",
 		path: "/device/{device}/action"
@@ -22365,63 +22366,6 @@ var deploymentsContract = {
 	...komodoContract,
 	...deviceContract,
 	...environmentsContract
-};
-//#endregion
-//#region src/server/komodo-repos.ts
-var COMPOSE_NAMES = [
-	"compose.yaml",
-	"compose.yml",
-	"docker-compose.yaml",
-	"docker-compose.yml"
-];
-var composeProjectName = (contents) => {
-	const matched = /^name:[ \t]*(?:"([^"]+)"|'([^']+)'|([^\s#]+))/m.exec(contents);
-	if (matched === null) return;
-	const value = matched[1] ?? matched[2] ?? matched[3];
-	return value === void 0 || value === "" ? void 0 : value;
-};
-var normalize = (name) => name.toLowerCase().replaceAll(/[^a-z0-9]/g, "");
-var rankStacks = (projectName, stacks) => {
-	const target = normalize(projectName);
-	if (target === "") return [];
-	const tier = (stack) => {
-		const candidate = normalize(stack);
-		if (candidate === target) return 0;
-		if (candidate.startsWith(target)) return 1;
-		return candidate.includes(target) || target.includes(candidate) ? 2 : 3;
-	};
-	return stacks.map((stack) => ({
-		stack,
-		rank: tier(stack)
-	})).filter((entry) => entry.rank < 3).toSorted((a, b) => a.rank - b.rank || a.stack.localeCompare(b.stack)).map((entry) => entry.stack);
-};
-var repoComposeName = async (deps, repoDir) => {
-	for (const name of COMPOSE_NAMES) {
-		const path = join(repoDir, name);
-		const contents = await deps.read(path);
-		if (contents === void 0) continue;
-		return {
-			projectName: composeProjectName(contents) ?? basename(repoDir),
-			composePath: relative(deps.root, path) || name
-		};
-	}
-};
-var repoLinks = async (deps, repoDirs, stacks, links) => {
-	const found = [];
-	for (const dir of repoDirs) {
-		const compose = await repoComposeName(deps, dir);
-		if (compose === void 0) continue;
-		const repo = relative(deps.root, dir) || basename(dir);
-		const linkedStack = links[repo];
-		found.push({
-			repo,
-			projectName: compose.projectName,
-			composePath: compose.composePath,
-			...linkedStack !== void 0 && stacks.includes(linkedStack) ? { linkedStack } : {},
-			suggestions: rankStacks(compose.projectName, stacks)
-		});
-	}
-	return found;
 };
 //#endregion
 //#region src/server/engine/devices.ts
@@ -22624,6 +22568,134 @@ var foldStates = (memory, device, resources, at, quiet = /* @__PURE__ */ new Set
 	};
 };
 //#endregion
+//#region src/server/device-daemon.ts
+var READ_DEADLINE_MS$1 = 6e4;
+var HOST_STATS_DEADLINE_MS = 3e3;
+var OP_DEADLINE_MS$1 = 6e5;
+var DEPLOY_DEADLINE_MS$1 = 12e5;
+var OpAnswerSchema$1 = object({ output: string() });
+var LogsAnswerSchema = object({ text: string() });
+var DeployAnswerSchema = object({
+	stack: string(),
+	path: string(),
+	commit: string(),
+	output: string()
+});
+var refusalOf = (status, body) => {
+	if (status === 404 && !body.includes("message")) return "this sandbox does not serve device stacks yet: update it, then try again";
+	try {
+		const parsed = JSON.parse(body);
+		if (typeof parsed.message === "string" && parsed.message !== "") return parsed.message;
+	} catch {}
+	const line = body.trim().split("\n")[0] ?? "";
+	return line === "" ? `the sandbox answered ${status}` : line.slice(0, 500);
+};
+var segment$1 = encodeURIComponent;
+var daemonDevices = (api, now = Date.now) => {
+	const call = async (path, schema, deadlineMs, body) => {
+		const response = await api.daemon.request(path, {
+			method: body === void 0 ? "GET" : "POST",
+			headers: { "content-type": "application/json" },
+			...body === void 0 ? {} : { body: JSON.stringify(body) },
+			signal: AbortSignal.timeout(deadlineMs)
+		});
+		const text = await response.text();
+		if (!response.ok) throw new Error(refusalOf(response.status, text));
+		return schema.parse(JSON.parse(text));
+	};
+	let listing;
+	const listed = (maxAgeMs) => {
+		if (listing === void 0 || listing.at !== void 0 && now() - listing.at >= maxAgeMs) {
+			const read = { rows: call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS$1).then((answer) => answer.devices) };
+			listing = read;
+			read.rows.then(() => {
+				read.at = now();
+			}, () => {
+				if (listing === read) listing = void 0;
+			});
+		}
+		return listing.rows;
+	};
+	const base = (device) => `/system/devices/${segment$1(device)}/stacks`;
+	const project = (device, stack) => `${base(device)}/${segment$1(stack)}`;
+	return {
+		stacks: (device) => call(base(device), DeviceStacksSchema, READ_DEADLINE_MS$1),
+		hostStats: (device) => call(`/system/devices/${segment$1(device)}/host-stats`, HostStatsWireSchema, HOST_STATS_DEADLINE_MS),
+		stats: (device, stack) => call(`${project(device, stack)}/stats`, StackStatsSchema, READ_DEADLINE_MS$1),
+		config: (device, stack) => call(`${project(device, stack)}/config`, StackConfigSchema, READ_DEADLINE_MS$1),
+		files: (device, stack, service, path) => call(`${project(device, stack)}/files?${new URLSearchParams({
+			service,
+			path
+		})}`, StackFilesSchema, READ_DEADLINE_MS$1),
+		file: (device, stack, service, path) => call(`${project(device, stack)}/file?${new URLSearchParams({
+			service,
+			path
+		})}`, StackFileSchema, READ_DEADLINE_MS$1),
+		diff: (device, stack, service) => call(`${project(device, stack)}/diff?${new URLSearchParams({ service })}`, StackDiffSchema, READ_DEADLINE_MS$1),
+		op: async (device, stack, op) => (await call(`${project(device, stack)}/ops/${op}`, OpAnswerSchema$1, OP_DEADLINE_MS$1, {})).output,
+		logs: async (device, stack, tail) => (await call(`${project(device, stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS$1)).text,
+		deploy: (device, stack, repo) => call(`${project(device, stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS$1, { repo }),
+		sandboxes: async (device, maxAgeMs) => sandboxesOf(device, await listed(maxAgeMs))
+	};
+};
+//#endregion
+//#region src/server/komodo-repos.ts
+var COMPOSE_NAMES = [
+	"compose.yaml",
+	"compose.yml",
+	"docker-compose.yaml",
+	"docker-compose.yml"
+];
+var composeProjectName = (contents) => {
+	const matched = /^name:[ \t]*(?:"([^"]+)"|'([^']+)'|([^\s#]+))/m.exec(contents);
+	if (matched === null) return;
+	const value = matched[1] ?? matched[2] ?? matched[3];
+	return value === void 0 || value === "" ? void 0 : value;
+};
+var normalize = (name) => name.toLowerCase().replaceAll(/[^a-z0-9]/g, "");
+var rankStacks = (projectName, stacks) => {
+	const target = normalize(projectName);
+	if (target === "") return [];
+	const tier = (stack) => {
+		const candidate = normalize(stack);
+		if (candidate === target) return 0;
+		if (candidate.startsWith(target)) return 1;
+		return candidate.includes(target) || target.includes(candidate) ? 2 : 3;
+	};
+	return stacks.map((stack) => ({
+		stack,
+		rank: tier(stack)
+	})).filter((entry) => entry.rank < 3).toSorted((a, b) => a.rank - b.rank || a.stack.localeCompare(b.stack)).map((entry) => entry.stack);
+};
+var repoComposeName = async (deps, repoDir) => {
+	for (const name of COMPOSE_NAMES) {
+		const path = join(repoDir, name);
+		const contents = await deps.read(path);
+		if (contents === void 0) continue;
+		return {
+			projectName: composeProjectName(contents) ?? basename(repoDir),
+			composePath: relative(deps.root, path) || name
+		};
+	}
+};
+var repoLinks = async (deps, repoDirs, stacks, links) => {
+	const found = [];
+	for (const dir of repoDirs) {
+		const compose = await repoComposeName(deps, dir);
+		if (compose === void 0) continue;
+		const repo = relative(deps.root, dir) || basename(dir);
+		const linkedStack = links[repo];
+		found.push({
+			repo,
+			projectName: compose.projectName,
+			composePath: compose.composePath,
+			...linkedStack !== void 0 && stacks.includes(linkedStack) ? { linkedStack } : {},
+			suggestions: rankStacks(compose.projectName, stacks)
+		});
+	}
+	return found;
+};
+//#endregion
 //#region src/server/device-board.ts
 var LOG_TAIL$1 = 200;
 var OPS = {
@@ -22649,13 +22721,13 @@ var deviceBoard = (deps) => {
 		if (stack === void 0) throw new ORPCError$1("NOT_FOUND", { message: `${device} has no stack "${name}" any more` });
 		return stack;
 	};
-	const overview = async (device) => {
+	const overview = async (device, { glance = false } = {}) => {
 		const connection = deviceConnection(device);
 		const { links, ...rememberedBoard } = await deps.store.overview(connection, now());
 		const repoDirs = await deps.repoDirs();
 		const operations = [...deps.operations.list(connection)];
 		const remembered = await deps.memory.memory(connection);
-		const sandboxesRead = (deps.daemon.sandboxes?.(device) ?? Promise.resolve(void 0)).catch((error) => {
+		const sandboxesRead = (deps.daemon.sandboxes?.(device, glance ? 6e5 : 5e3) ?? Promise.resolve(void 0)).catch((error) => {
 			deps.log(`could not list the sandboxes on "${device}": ${errorMessage(error)}`);
 		});
 		const statsRead = deps.daemon.hostStats(device).catch(() => void 0);
@@ -22813,64 +22885,6 @@ var deviceBoard = (deps) => {
 	};
 };
 //#endregion
-//#region src/server/device-daemon.ts
-var READ_DEADLINE_MS$1 = 6e4;
-var HOST_STATS_DEADLINE_MS = 3e3;
-var OP_DEADLINE_MS$1 = 6e5;
-var DEPLOY_DEADLINE_MS$1 = 12e5;
-var OpAnswerSchema$1 = object({ output: string() });
-var LogsAnswerSchema = object({ text: string() });
-var DeployAnswerSchema = object({
-	stack: string(),
-	path: string(),
-	commit: string(),
-	output: string()
-});
-var refusalOf = (status, body) => {
-	if (status === 404 && !body.includes("message")) return "this sandbox does not serve device stacks yet: update it, then try again";
-	try {
-		const parsed = JSON.parse(body);
-		if (typeof parsed.message === "string" && parsed.message !== "") return parsed.message;
-	} catch {}
-	const line = body.trim().split("\n")[0] ?? "";
-	return line === "" ? `the sandbox answered ${status}` : line.slice(0, 500);
-};
-var segment$1 = encodeURIComponent;
-var daemonDevices = (api) => {
-	const call = async (path, schema, deadlineMs, body) => {
-		const response = await api.daemon.request(path, {
-			method: body === void 0 ? "GET" : "POST",
-			headers: { "content-type": "application/json" },
-			...body === void 0 ? {} : { body: JSON.stringify(body) },
-			signal: AbortSignal.timeout(deadlineMs)
-		});
-		const text = await response.text();
-		if (!response.ok) throw new Error(refusalOf(response.status, text));
-		return schema.parse(JSON.parse(text));
-	};
-	const base = (device) => `/system/devices/${segment$1(device)}/stacks`;
-	const project = (device, stack) => `${base(device)}/${segment$1(stack)}`;
-	return {
-		stacks: (device) => call(base(device), DeviceStacksSchema, READ_DEADLINE_MS$1),
-		hostStats: (device) => call(`/system/devices/${segment$1(device)}/host-stats`, HostStatsWireSchema, HOST_STATS_DEADLINE_MS),
-		stats: (device, stack) => call(`${project(device, stack)}/stats`, StackStatsSchema, READ_DEADLINE_MS$1),
-		config: (device, stack) => call(`${project(device, stack)}/config`, StackConfigSchema, READ_DEADLINE_MS$1),
-		files: (device, stack, service, path) => call(`${project(device, stack)}/files?${new URLSearchParams({
-			service,
-			path
-		})}`, StackFilesSchema, READ_DEADLINE_MS$1),
-		file: (device, stack, service, path) => call(`${project(device, stack)}/file?${new URLSearchParams({
-			service,
-			path
-		})}`, StackFileSchema, READ_DEADLINE_MS$1),
-		diff: (device, stack, service) => call(`${project(device, stack)}/diff?${new URLSearchParams({ service })}`, StackDiffSchema, READ_DEADLINE_MS$1),
-		op: async (device, stack, op) => (await call(`${project(device, stack)}/ops/${op}`, OpAnswerSchema$1, OP_DEADLINE_MS$1, {})).output,
-		logs: async (device, stack, tail) => (await call(`${project(device, stack)}/logs?tail=${tail}`, LogsAnswerSchema, READ_DEADLINE_MS$1)).text,
-		deploy: (device, stack, repo) => call(`${project(device, stack)}/deploy`, DeployAnswerSchema, DEPLOY_DEADLINE_MS$1, { repo }),
-		sandboxes: async (device) => sandboxesOf(device, (await call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS$1)).devices)
-	};
-};
-//#endregion
 //#region src/server/device-operations.ts
 var KEPT = 20;
 var OperationBusy = class extends Error {};
@@ -22959,7 +22973,7 @@ var daemonDeploys = (request, lifetime) => {
 	}), schema);
 	const device = (id) => `/system/devices/${segment(id)}`;
 	return {
-		devices: async () => (await call("/system/devices", DevicesWireSchema, READ_DEADLINE_MS)).devices,
+		devices: async () => (await call("/system/devices?held=true", DevicesWireSchema, READ_DEADLINE_MS)).devices,
 		stacks: (id) => call(`${device(id)}/stacks`, DeviceStacksSchema, READ_DEADLINE_MS),
 		op: async (id, name, op) => (await call(`${device(id)}/stacks/${segment(name)}/ops/${op}`, OpAnswerSchema, OP_DEADLINE_MS, {})).output,
 		hostStats: (id) => call(`${device(id)}/host-stats`, HostStatsWireSchema, READ_DEADLINE_MS),
@@ -26263,7 +26277,7 @@ var activateServer = (api, _context, fetchFn = fetch) => {
 				pressedBy: pressedByOf(api, context.request)
 			});
 		}),
-		deviceOverview: i.deviceOverview.handler(({ input }) => board.overview(input.device)),
+		deviceOverview: i.deviceOverview.handler(({ input }) => board.overview(input.device, { glance: input.glance })),
 		deviceAction: i.deviceAction.handler(({ input }) => board.action(input.device, input.id, input.action)),
 		deviceLink: i.deviceLink.handler(async ({ input }) => {
 			await store.link(deviceConnection(input.device), input.repo, input.stack);
