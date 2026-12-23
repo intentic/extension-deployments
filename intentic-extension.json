@@ -2,6 +2,8 @@
   "$schema": "https://intentic.dev/intentic-extension.schema.json",
   "publisher": "intentic",
   "name": "deployments",
+  "title": "Deployments",
+  "description": "Container health, incidents and one-click deploys",
   "version": "1.0.0",
   "category": "work",
   "icon": "box",
