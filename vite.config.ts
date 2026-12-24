@@ -7,6 +7,8 @@ const SIDE_EFFECT_FREE = /[\\/]node_modules[\\/]@intentic[\\/](?:sandbox-contrac
 /* The UI bundle: dist/extension.js, one file, the host's modules external. Runs first, so it is the build that empties dist/. */
 export default defineConfig({
     plugins: [vue()],
+    // One zod, as in vite.server.config.ts.
+    resolve: { dedupe: ["zod"] },
     build: {
         outDir: "dist",
         lib: { entry: "src/index.ts", formats: ["es"], fileName: () => "extension.js" },

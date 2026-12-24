@@ -16,4 +16,6 @@ export default defineConfig({
         },
     },
     ssr: { noExternal: true },
+    // One zod: @intentic/sandbox-contract pins its own, and where that is not this lockfile's the bundle would carry both.
+    resolve: { dedupe: ["zod"] },
 });
