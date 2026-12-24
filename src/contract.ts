@@ -1,4 +1,5 @@
-import { AgentRunPickSchema } from "@intentic/sandbox-contract";
+import { AgentRunPickSchema } from "@intentic/sandbox-contract/schemas/agent";
+import type { FixStanceKind } from "@intentic/sandbox-contract/state/fix-stance";
 import { z } from "zod";
 import { DeployBySchema, DeployEnvironmentWireSchema, DeployRecordWireSchema, ManifestErrorWireSchema } from "./deploysWire";
 
@@ -146,12 +147,19 @@ export const DeployLinkParamSchema = z.object({
     stack: z.string(),
 });
 
-// A conversation this connection's board started in the last two hours. Its id opens the turn even after it ends.
+const STANCES = ["working", "needs-you", "ready", "landed", "waiting", "ended"] as const satisfies readonly FixStanceKind[];
+
+// The agent last put on a stack, one per kind, as the sandbox's roster has it now (server/board-agents.ts).
 export const DeployAgentSchema = z.object({
     stack: z.string(),
     conversationId: z.string(),
     kind: z.enum(["fix", "environment"]),
     startedAt: z.number(),
+    stance: z.enum(STANCES),
+    // Still in play: working, waiting on a person, or holding a fix to review.
+    ongoing: z.boolean(),
+    label: z.string(),
+    hint: z.string(),
 });
 export type DeployAgent = z.infer<typeof DeployAgentSchema>;
 
@@ -177,7 +185,8 @@ export const DeployOverviewResponseSchema = z.object({
     servers: z.array(DeployServerSchema),
     // Newest first, resolved and unresolved both; the badge reads only the unresolved half.
     alerts: z.array(DeployAlertSchema),
-    agents: z.array(DeployAgentSchema).default([]),
+    // `catch`: rows from another version's backend cost the board its agents, never the board.
+    agents: z.array(DeployAgentSchema).default([]).catch([]),
     // Last time the owner opened this connection's view, so the rail needs no second call; absent = never opened.
     seenAt: z.number().optional(),
     // Device boards only: what this board started on that computer and how each ended, newest first. An action there
@@ -213,9 +222,22 @@ export const DeployLogsParamSchema = z.object({
     id: z.string(),
 });
 
-// Adds which model to run on, when the reader used the caret; absent falls back to the usual agent-run list. `lines`
-// (2026-12-16) are log lines the reader picked: the agent is asked about them first, the stack's tail still beside them.
-export const DeployFixParamSchema = DeployLogsParamSchema.extend({ pick: AgentRunPickSchema, lines: z.string().max(20_000).optional() });
+/** The job a board's agent runs as (`contributes.modelRoles`): its place on the model ladder is the owner's. */
+export const FIX_JOB = "deployment-fix";
+
+// How the run button puts an agent on a stack: the model picked at its caret (absent falls back to the job's), the verb
+// over an earlier attempt, and the booking of a spent allowance's reopen.
+const AgentPressSchema = z.object({
+    pick: AgentRunPickSchema,
+    mode: z.enum(["continue", "start-over"]).optional(),
+    sendAt: z.number().int().positive().optional(),
+    sendAtReopen: z.boolean().optional(),
+});
+export type AgentPress = z.infer<typeof AgentPressSchema>;
+
+// `lines` (2026-12-16) are log lines the reader picked: the agent is asked about them first, the stack's tail still beside
+// them.
+export const DeployFixParamSchema = DeployLogsParamSchema.extend(AgentPressSchema.shape).extend({ lines: z.string().max(20_000).optional() });
 
 // Komodo returns both channels; the view renders them together, newest at the bottom, like a terminal.
 export const DeployLogsResponseSchema = z.object({ stdout: z.string(), stderr: z.string() });
@@ -305,7 +327,7 @@ export const DeviceEnvironmentParamSchema = z.object({
     device: z.string().min(1),
     stack: StackNameSchema,
     repo: z.string().min(1).optional(),
-    pick: AgentRunPickSchema,
+    ...AgentPressSchema.shape,
 });
 
 // The name a host-folder stack gets when the owner leaves it blank, shared so the dialog's placeholder and the server

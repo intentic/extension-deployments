@@ -21,9 +21,9 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
 - Act on what is running: deploy, restart, start, stop, pull-and-deploy, and start an agent to fix a broken one. That
   agent runs as the **Deployment fixes** job the manifest declares (`contributes.modelRoles`, `deployment-fix`,
   suggested High), which the owner puts on a rung of the model ladder in Sandbox ▸ Agent ▸ Jobs; the sandbox's own table held it
-  until 2026-11-26, under the same id. The turn starts as whoever pressed (`api.daemon.asCaller`), so a model they
-  picked on the button's caret applies; without them the sandbox runs it on the job's setup, whatever it names
-  (2026-12-14), which is why `engines` asks for 2.53.
+  until 2026-11-26, under the same id. It starts through the sandbox's own desk (`api.problems`, extension API 2.92,
+  which `engines` asks for), as whoever pressed: a model picked on the button's caret applies, one stack has one agent at
+  a time, and a press after one that ended carries on with it or starts over.
 - Run a sandbox from a host folder: point a Komodo stack at a folder already on one of its servers (what
   `ic sandbox compose <slug> --out <dir>` writes there), with `files_on_host` and `run_directory`, created by
   name (default `intentic-<slug>`), then deployed. Running the same folder again redeploys its stack; a name another
@@ -90,7 +90,7 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   grant or revoke to the daemon as the person) and one stack's history.
 - [src/server/server.ts](src/server/server.ts): the backend half (`activateServer`), built to `dist/server.js`
   (`pnpm build`) and run by the daemon's backend host. Reads the Komodo credential through the daemon's
-  connection route, starts fix turns through `POST /agent` and runs the deploys engine: every daemon route it calls is
+  connection route, puts agents on stacks through `api.problems` and runs the deploys engine: every daemon route it calls is
   declared in `permissions.daemon`. The daemon serves a connection only to the extension that contributes its card,
   which is why the card lives here.
 - [skills/komodo/SKILL.md](skills/komodo/SKILL.md): the agent's Komodo skill, mounted with the `komodo` card.
@@ -99,12 +99,12 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   stack it writes and the create-or-update-then-deploy order; [src/HostStackDialog.vue](src/HostStackDialog.vue) asks for it.
 - [src/server/komodo-overview.ts](src/server/komodo-overview.ts): Komodo's vocabulary → the view's, pure and tested.
 - [src/server/komodo-repos.ts](src/server/komodo-repos.ts): which workspace repo belongs to which stack.
-- [src/server/agent-turn.ts](src/server/agent-turn.ts) starts both boards' turns. A fix starts with the log lines the
-  reader picked, fenced, with the usual log tail after the brief.
-- [src/server/komodo-store.ts](src/server/komodo-store.ts): seen-timestamps, recent agent turns and repo→stack links for both kinds of board,
-  keyed by connection, in the extension's own state directory (`api.stateDir`); a file still in the legacy bare-name
-  folder (`.intentic/local/runtime/extensions/deployments/`) is read until the first write lands in the new place
-  ([src/server/state-file.ts](src/server/state-file.ts)).
+- [src/server/board-agents.ts](src/server/board-agents.ts): the agents both boards put on a stack, one per stack and kind,
+  through the sandbox's desk; who is on a stack now is read off the sandbox's roster, never kept. A fix starts with the
+  log lines the reader picked, fenced, with the usual log tail after the brief.
+- [src/server/komodo-store.ts](src/server/komodo-store.ts): seen-timestamps and repo→stack links for both kinds of
+  board, keyed by connection, in `komodo.json` of the extension's own state (`api.document`); a file this version cannot
+  read is left as it is, and a change to it refused.
 - [src/server/device-board.ts](src/server/device-board.ts): the device board's backend, answering in the Komodo board's
   shapes; [src/server/device-daemon.ts](src/server/device-daemon.ts) is its client for the daemon's
   `/system/devices/{id}/stacks…` and `host-stats` routes, including the five reads inside a stack.
@@ -135,11 +135,11 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   [Files](src/inspector/FilesTab.vue), [Config](src/inspector/ConfigTab.vue) and [History](src/inspector/HistoryTab.vue).
   A new thing to see inside a stack is a new tab here, never something more on the list.
 - [src/DeployDialog.vue](src/DeployDialog.vue): deploying a repo to a computer, both picked in it.
-- [src/useDeploymentBoard.ts](src/useDeploymentBoard.ts), the board's data: what is running, where, and how it is doing.
-  [src/overviewQuery.ts](src/overviewQuery.ts) is the one cache key the view and the rail badge both read a board by.
-- [src/presses.ts](src/presses.ts): the board's presses, kept outside the view so a stack stays busy, and its refusal
-  stays said, after the reader leaves and comes back. "Fix with agent" and "Set up its .env with the agent" open the
-  agents board at the press through `chat.launchAgent` ([src/launchAgent.ts](src/launchAgent.ts)).
+- [src/overviewQuery.ts](src/overviewQuery.ts): the one cache key the view and the rail badge both read a board by.
+- [src/presses.ts](src/presses.ts): the board's presses as the sandbox's operations (`api.operations`), so a stack stays
+  busy, and its refusal stays said, after the reader leaves and comes back, and in another window.
+- [src/launchAgent.ts](src/launchAgent.ts): the two presses that put an agent on a stack, behind the agents board's
+  launch card.
 - [src/incidents.ts](src/incidents.ts): what counts as an incident rather than as noise.
 - [src/stateVisual.ts](src/stateVisual.ts): one mapping from a state to how it reads, so nothing invents its own colour.
 - [src/extension.ts](src/extension.ts): activation, and why it is one tile however many Komodos are connected.
@@ -163,8 +163,8 @@ The board and the managed stack monitor read the same services. With siblings ru
 an error is failing. Even an exit of 0 leaves a service set to `always` or `unless-stopped` down and its stack
 unhealthy. A migration that finished cleanly counts as done, as does a clean exit on an older computer that cannot
 report a restart policy. The alert keeps the time the board saw the recovery (`resolvedAt`), or Komodo's own time
-when it gives one. Each overview also carries the last two hours of fix and environment conversations for that
-connection, so the reader can return to one by id.
+when it gives one. Each overview also carries the agents put on that connection's stacks and how each
+stands, read off the sandbox's roster.
 
 The computer's memory and disk figures come beside its stack list, with a three-second deadline of their own.
 The monitor checks all volumes and remembers only which are low. The board shows Docker's volume when available,
@@ -250,8 +250,7 @@ count is its stacks. Only the disk turns red: memory and CPU run high on a compu
 everything. `?open=<connection>/<stack id>` opens a stack in the inspector, in the list's place, with `&service=` and `&tab=`
 (`files`, `config`, `history`; logs by default). `?window=` sets how far back the changes reach (`1h`, `7d`, `30d`; `24h`
 by default). `?lens=pipelines`, the address of every pipeline until 2026-12-22, lands on the first. A shell opens through the
-host's `api.terminal.openDevice` (extension API 2.80), read off the host at runtime because the published SDK this
-builds against predates it; an older host says it cannot yet.
+host's `api.terminal.openDevice`.
 
 **Environments narrow to the open project.** The boards come from the connections, not from
 `api.workspace.repos()`, so the view filters managed environments and the repositories Deploy offers with

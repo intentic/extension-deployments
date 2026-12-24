@@ -4,14 +4,15 @@
      history. Every press is held by presses.ts, so it stays busy, and its refusal stays said, across leaving and coming
      back. A new capability becomes a tab here, never something more on the list. -->
 <script setup lang="ts">
-import type { IntenticApi } from "@intentic/extension-api";
 import {
     AgentRunButton,
-    type AgentRunChoice,
+    type AgentRunAttempt,
     type ActionItem,
+    appLink,
     Button,
     Code,
     ConfirmDialog,
+    fixStanceLook,
     Icon,
     Notice,
     noticeOf,
@@ -25,12 +26,13 @@ import {
     useAgentRunPick,
 } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
-import { type DeployAction, type DeployAgent, type DeployOverviewResponse, type DeployResource, type DeployService, type StackServiceStats, deviceOf, isDeviceConnection } from "../contract";
+import { type AgentPress, type DeployAction, type DeployAgent, type DeployOverviewResponse, type DeployResource, type DeployService, type StackServiceStats, deviceOf, FIX_JOB, isDeviceConnection } from "../contract";
 import type { DeployEnvironmentWire, DeployRecordWire } from "../deploysWire";
 import { promotionTargets, recordTime, shortCommit, triggersSummary } from "../environments";
 import { type InspectorTab, type MachinePart, type StackPart } from "../estate";
 import { folderLabel } from "../folder";
 import { host } from "../host";
+import { pressOf } from "../launchAgent";
 import { imageLabel, OUTCOME_LOOK, STATE_LOOK, stateInk } from "../stateVisual";
 import { BY_WORDS, recordBy } from "../changes";
 import { useStackStats } from "../useEstate";
@@ -40,23 +42,21 @@ import HistoryTab from "./HistoryTab.vue";
 import LogsTab from "./LogsTab.vue";
 import ServicesTable from "./ServicesTable.vue";
 
-/** What the inspector's presses do; each resolves true once accepted, false when refused (said at `error`). */
+/** What the inspector's presses do; one that was refused says so at `error`, one that puts an agent on it at its card. */
 export interface InspectorPresses {
-    readonly act: (resource: DeployResource, action: DeployAction) => Promise<boolean>;
-    readonly fix: (resource: DeployResource, pick: AgentRunChoice | undefined, lines?: string) => Promise<boolean>;
-    readonly environment: (stack: string) => Promise<boolean>;
-    readonly deploy: (environment: DeployEnvironmentWire) => Promise<boolean>;
-    readonly rollback: (environment: DeployEnvironmentWire, to: string | undefined) => Promise<boolean>;
-    readonly promote: (environment: DeployEnvironmentWire, to: string) => Promise<boolean>;
-    readonly grant: (environment: DeployEnvironmentWire) => Promise<boolean>;
-    readonly revoke: (environment: DeployEnvironmentWire) => Promise<boolean>;
-    readonly link: (repo: string, stack: string) => Promise<boolean>;
-    readonly shell: (service: DeployService) => Promise<boolean>;
+    readonly act: (resource: DeployResource, action: DeployAction) => void;
+    readonly fix: (resource: DeployResource, press: AgentPress, lines?: string) => void;
+    readonly environment: (stack: string) => void;
+    readonly deploy: (environment: DeployEnvironmentWire) => void;
+    readonly rollback: (environment: DeployEnvironmentWire, to: string | undefined) => void;
+    readonly promote: (environment: DeployEnvironmentWire, to: string) => void;
+    readonly grant: (environment: DeployEnvironmentWire) => void;
+    readonly revoke: (environment: DeployEnvironmentWire) => void;
+    readonly link: (repo: string, stack: string) => void;
+    readonly shell: (service: DeployService) => void;
 }
 
-export type BoardAgent = DeployAgent;
-
-const { part, machine, board, environments, tab, service, busy, error, canGrant, agent, presses } = defineProps<{
+const { part, machine, board, environments, tab, service, busy, error, canGrant, agents, presses } = defineProps<{
     part: StackPart;
     machine: MachinePart;
     board: DeployOverviewResponse | undefined;
@@ -66,10 +66,11 @@ const { part, machine, board, environments, tab, service, busy, error, canGrant,
     busy: boolean;
     error: string | undefined;
     canGrant: boolean;
-    agent: BoardAgent | undefined;
+    /** The latest agent of each kind this board put on it. */
+    agents: readonly DeployAgent[];
     presses: InspectorPresses;
 }>();
-const emit = defineEmits<{ tab: [tab: InspectorTab]; service: [name: string | undefined]; openAgent: [conversationId: string] }>();
+const emit = defineEmits<{ tab: [tab: InspectorTab]; service: [name: string | undefined]}>();
 
 const api = host();
 const device = computed(() => isDeviceConnection(part.connection));
@@ -98,11 +99,16 @@ const stateWord = computed(() => {
 
 // ---- presses ------------------------------------------------------------------------------------------------------
 
-const fixModel = useAgentRunPick(() => api.models, `deployment-fix`);
-const fix = (lines?: string, pick?: AgentRunChoice): void => {
-    void presses.fix(resource.value, pick ?? (fixModel.overridden.value ? fixModel.model.value : undefined), lines);
-    fixModel.clear();
-};
+// An earlier fix that ended, for the run button to carry on or start over from.
+const attempt = computed<AgentRunAttempt | undefined>(() => {
+    const earlier = agents.find((agent) => agent.kind === `fix`);
+    return earlier === undefined ? undefined : { summary: earlier.label, continuable: earlier.stance === `ended` };
+});
+const picker = useAgentRunPick(
+    () => api.models,
+    FIX_JOB,
+    () => attempt.value,
+);
 const ungranted = computed(() => environment.value?.ungranted ?? []);
 const blocked = computed(() => environment.value?.ownedElsewhere === true || part.resource?.ownedElsewhere === true);
 const grantable = computed(
@@ -150,7 +156,7 @@ const actions = computed<ActionItem[]>(() => {
         items.push({ id: `revoke`, label: `Revoke its secrets`, icon: `key`, run: () => (pending.value = { kind: `revoke` }) });
     }
     if (device.value && env === undefined && part.resource !== undefined) {
-        items.push({ id: `env`, label: `Set up its .env with the agent`, icon: `key`, run: () => void presses.environment(part.name) });
+        items.push({ id: `env`, label: `Set up its .env with the agent`, icon: `key`, run: () => presses.environment(part.name) });
     }
     if (part.resource !== undefined && env === undefined && part.state !== `stopped`) {
         items.push({ id: `stop`, label: `Stop`, icon: `stop`, danger: true, run: () => (pending.value = { kind: `stop` }) });
@@ -210,15 +216,15 @@ const confirm = (): void => {
     const env = environment.value;
     pending.value = undefined;
     if (next?.kind === `stop` && part.resource !== undefined) {
-        void presses.act(part.resource, `stop`);
+        presses.act(part.resource, `stop`);
     } else if (env !== undefined && next?.kind === `grant`) {
-        void presses.grant(env);
+        presses.grant(env);
     } else if (env !== undefined && next?.kind === `revoke`) {
-        void presses.revoke(env);
+        presses.revoke(env);
     } else if (env !== undefined && next?.kind === `promote`) {
-        void presses.promote(env, next.to.stack);
+        presses.promote(env, next.to.stack);
     } else if (env !== undefined && next?.kind === `rollback`) {
-        void presses.rollback(env, next.to?.id);
+        presses.rollback(env, next.to?.id);
     }
 };
 
@@ -274,7 +280,7 @@ const notices = computed<NoticeModel[]>(() => {
             tone: `info`,
             title: `${env.secretsChanged.join(`, `)} changed since it last deployed`,
             detail: `What runs still has the old ${env.secretsChanged.length === 1 ? `value` : `values`}.`,
-            ...(blocked.value || ungranted.value.length > 0 ? {} : { action: { label: `Deploy`, run: () => void presses.deploy(env) } }),
+            ...(blocked.value || ungranted.value.length > 0 ? {} : { action: { label: `Deploy`, run: () => presses.deploy(env) } }),
         });
     }
     return list;
@@ -314,13 +320,7 @@ watch(
     },
 );
 
-type TerminalWithDevice = IntenticApi[`terminal`] & { readonly openDevice?: (input: { device: string; container?: string; title?: string }) => Promise<void> };
-const shellRefusal = computed(() => {
-    if (!device.value) {
-        return `Komodo's containers open in Komodo`;
-    }
-    return (api.terminal as TerminalWithDevice).openDevice === undefined ? `This Intentic cannot open a shell in a container yet` : undefined;
-});
+const shellRefusal = computed(() => (device.value ? undefined : `Komodo's containers open in Komodo`));
 
 // ---- tabs ---------------------------------------------------------------------------------------------------------
 
@@ -334,7 +334,16 @@ const shownTab = computed<InspectorTab>({
     get: () => (tabs.value.some((option) => option.value === tab) ? tab : `logs`),
     set: (next) => emit(`tab`, next),
 });
-const agentAgo = computed(() => (agent === undefined ? undefined : timeAgo(agent.startedAt)));
+// Whoever is on it now, and a fix that ended while it is still broken: an older one is over and done with.
+const shownAgents = computed(() =>
+    agents
+        .filter((agent) => agent.ongoing || (agent.kind === `fix` && failing.value))
+        .map((agent) => ({
+            ...agent,
+            look: fixStanceLook(agent.stance),
+            link: appLink(api.href(api.links.agent(agent.conversationId)), () => api.chat.openAgent(agent.conversationId)),
+        })),
+);
 </script>
 
 <template>
@@ -382,10 +391,9 @@ const agentAgo = computed(() => (agent === undefined ? undefined : timeAgo(agent
                     icon="sparkles"
                     size="small"
                     :tier="failing ? `accent` : `quiet`"
-                    :picker="fixModel"
-                    :loading="busy"
+                    :picker="picker"
                     :disabled="busy || blocked"
-                    @run="fix()"
+                    @run="presses.fix(resource, pressOf(picker))"
                 />
                 <OverflowActions v-if="actions.length > 0" :actions="actions" :header="part.name" />
             </div>
@@ -433,12 +441,14 @@ const agentAgo = computed(() => (agent === undefined ? undefined : timeAgo(agent
                     />
                 </dd>
             </div>
-            <div v-if="agent" class="flex min-w-0 items-center gap-3">
-                <dt class="w-24 shrink-0 text-xs text-subtle">Agent</dt>
-                <dd class="flex min-w-0 items-center gap-2 text-content">
-                    <Icon name="sparkles" class="text-primary-500" />
-                    <span class="min-w-0 truncate">{{ agent.kind === `environment` ? `Setting up its .env` : `Fixing it` }}, started {{ agentAgo }}</span>
-                    <Button label="Open" size="small" tier="quiet" @click="emit(`openAgent`, agent.conversationId)" />
+            <div v-for="agent in shownAgents" :key="agent.conversationId" class="flex min-w-0 items-center gap-3">
+                <dt class="w-24 shrink-0 text-xs text-subtle">{{ agent.kind === `environment` ? `Its .env` : `Its fix` }}</dt>
+                <dd class="flex min-w-0 flex-wrap items-center gap-2 text-content">
+                    <a v-bind="agent.link" :title="agent.hint" class="ui-chip shrink-0 font-medium" :class="[agent.look.ink, agent.look.chip]">
+                        <Icon :name="agent.look.icon" :spin="agent.look.spin" class="text-2xs" />
+                        {{ agent.label }}
+                    </a>
+                    <span class="text-xs text-muted">started {{ timeAgo(agent.startedAt) }}</span>
                 </dd>
             </div>
         </dl>
@@ -464,7 +474,8 @@ const agentAgo = computed(() => (agent === undefined ? undefined : timeAgo(agent
                 :resource="resource"
                 :service="service"
                 :busy="busy"
-                @ask="(lines, pick) => fix(lines, pick)"
+                :attempt="attempt"
+                @ask="(lines, press) => presses.fix(resource, press, lines)"
             />
             <FilesTab
                 v-else-if="shownTab === `files`"

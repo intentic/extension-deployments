@@ -37,17 +37,7 @@ const start = async (daemon: FakeDaemon, setup?: (root: string) => Promise<void>
     });
     await mkdir(join(fake.api.workspaceRoot, "notes", ".git"), { recursive: true });
     await setup?.(fake.api.workspaceRoot);
-    if (komodo === undefined) {
-        await fake.activate(server);
-    } else {
-        // The published host fake predates caller(). These presses start on the extension's own token.
-        await fake.activate({
-            activateServer: (api, context) => {
-                const host = { ...api, caller: () => undefined };
-                return server.activateServer(host, context, komodo);
-            },
-        });
-    }
+    await fake.activate({ activateServer: (api, context) => server.activateServer(api, context, komodo) });
     return fake;
 };
 
@@ -134,6 +124,11 @@ describe("the board's agents", () => {
                 if (path.endsWith("/connection")) {
                     return Response.json({ kind: "cli", config: { provider: "komodo", url: "https://komodo.example", apiKey: "test", apiSecret: "test" } });
                 }
+                if (path === "/agents") {
+                    const attention = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
+                    const agents = fake?.attempts.map(({ problem: { id } }, at) => ({ id, status: "running", updatedAt: 1, startedAt: at + 1, provider: "claude", harness: "claude-code", attention }));
+                    return Response.json({ rev: 1, agents });
+                }
                 return Response.json(path.endsWith("/logs") ? { text: "device tail" } : {});
             },
         });
@@ -151,18 +146,24 @@ describe("the board's agents", () => {
         const komodo = await post(extension, "komodo/prod/fix", { id: "s1", kind: "stack", lines });
         const device = await post(extension, "device/rog/fix", { id: "web", kind: "stack", lines });
         const environment = await post(extension, "device/rog/environment", { stack: "web" });
-        const prompts = daemon.calls.filter(({ path }) => path === "/agent").map(({ body }) => (body as { prompt: string }).prompt);
-        expect(prompts).toHaveLength(3);
+        const asked = extension.attempts;
+        // On the job the manifest declares, as whoever pressed.
+        expect(asked).toHaveLength(3);
+        for (const { job, caller } of asked) {
+            expect(job).toBe("deployment-fix");
+            expect(caller).toMatchObject({ email: "owner@example.com" });
+        }
         for (const [index, tail] of ["komodo tail", "device tail"].entries()) {
-            const prompt = prompts[index] ?? "";
-            expect(prompt).toContain(["", "````", lines, "````", ""].join("\n"));
-            expect(prompt.indexOf(lines)).toBeLessThan(prompt.indexOf(tail));
+            for (const said of [asked[index]?.problem.brief ?? "", asked[index]?.problem.nudge ?? ""]) {
+                expect(said).toContain(["", "````", lines, "````", ""].join("\n"));
+                expect(said.indexOf(lines)).toBeLessThan(said.indexOf(tail));
+            }
         }
         const mark = async (response: Response, kind: string) => {
             expect(response.status).toBe(200);
-            return { stack: "web", kind, ...(await response.json()), startedAt: expect.any(Number) };
+            return expect.objectContaining({ stack: "web", kind, ...((await response.json()) as object), stance: "working", ongoing: true });
         };
-        expect((await overview(extension, "device/rog")).agents).toEqual([await mark(environment, "environment"), await mark(device, "fix")]);
+        expect((await overview(extension, "device/rog")).agents).toEqual([await mark(device, "fix"), await mark(environment, "environment")]);
         expect((await overview(extension, "komodo/prod")).agents).toEqual([await mark(komodo, "fix")]);
         expect((await overview(extension, "device/other")).agents).toEqual([]);
     });
@@ -277,15 +278,10 @@ describe("the backend's managed environments", () => {
         expect(extension.logs.filter((line) => /deactivat/iu.test(line))).toEqual([]);
     });
 
-    test("its stores live in its own state directory, reading the legacy file until the first write there", async () => {
+    test("its stores live in its own state directory", async () => {
         const extension = await start(fakeDaemon());
-        const legacy = join(extension.api.workspaceRoot, ".intentic", "local", "runtime", "extensions", "deployments");
-        await mkdir(legacy, { recursive: true });
-        await writeFile(join(legacy, "komodo.json"), JSON.stringify({ seenAt: { "device:z440": 5 }, links: { "device:z440": { notes: "notes" } } }));
         const seen = (await (await extension.route("device/z440/seen", { method: "POST" })).json()) as { seenAt: number };
-        const written = JSON.parse(await readFile(join(extension.api.stateDir, "komodo.json"), "utf8")) as { seenAt: Record<string, number>; links: Record<string, unknown> };
-        // The legacy links came along with the first write, which went to the new place.
+        const written = JSON.parse(await readFile(join(extension.api.stateDir, "komodo.json"), "utf8")) as { seenAt: Record<string, number> };
         expect(written.seenAt["device:z440"]).toBe(seen.seenAt);
-        expect(written.links).toEqual({ "device:z440": { notes: "notes" } });
     });
 });

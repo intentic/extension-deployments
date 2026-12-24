@@ -1,9 +1,9 @@
 import { errorMessage } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
-import type { AgentRunPick } from "@intentic/sandbox-contract";
+import type { ExtensionCaller } from "@intentic/extension-api";
 import { ORPCError } from "@orpc/server";
-import { type AgentTurnRequest, type PressedBy, selectedLogs, startBoardAgent } from "./agent-turn.js";
-import { type DeployAction, type DeployOverviewResponse, type DeployResource, deviceConnection } from "../contract.js";
+import { type BoardAgents, selectedLogs } from "./board-agents.js";
+import { type AgentPress, type DeployAction, type DeployOverviewResponse, type DeployResource, deviceConnection } from "../contract.js";
 import type { DeployBy } from "../deploysWire.js";
 import { BOARD_LISTING_MS, type DeviceDaemon, GLANCE_LISTING_MS, type StackOp } from "./device-daemon.js";
 import type { DeviceOperations } from "./device-operations.js";
@@ -32,9 +32,15 @@ export interface DeviceBoardDeps {
     readonly operations: DeviceOperations;
     readonly scan: RepoScanDeps;
     readonly repoDirs: () => Promise<string[]>;
-    readonly startAgent: (request: AgentTurnRequest) => Promise<{ conversationId: string }>;
+    readonly agents: BoardAgents;
     readonly log: (message: string) => void;
     readonly now?: () => number;
+}
+
+// Who a press comes from and how the run button made it.
+interface Pressed {
+    readonly by?: ExtensionCaller | undefined;
+    readonly press?: AgentPress | undefined;
 }
 
 const conflict = (error: unknown): never => {
@@ -69,7 +75,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
 
     const overview = async (device: string, { glance = false }: { glance?: boolean | undefined } = {}): Promise<DeployOverviewResponse> => {
         const connection = deviceConnection(device);
-        const { links, ...rememberedBoard } = await deps.store.overview(connection, now());
+        const { links, ...rememberedBoard } = await deps.store.overview(connection);
         const repoDirs = await deps.repoDirs();
         const operations = [...deps.operations.list(connection)];
         const remembered = await deps.memory.memory(connection);
@@ -100,6 +106,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
                 resources: [],
                 servers: [deviceServer(device, false)],
                 alerts: [...remembered.alerts],
+                agents: await deps.agents.on(connection, [...Object.keys(remembered.states), ...Object.values(links)]),
             };
         }
         const resources = deviceResources(device, listed.stacks);
@@ -138,6 +145,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
             resources: shown,
             servers: [deviceServer(device, true, await statsRead)],
             alerts: [...memory.alerts],
+            agents: await deps.agents.on(connection, [...shown.map((resource) => resource.name), ...Object.values(links)]),
         };
     };
 
@@ -188,7 +196,11 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
 
     // `managed` names the repository when the stack is a managed environment (engine/): its fix ships through
     // a managed deploy, and its `.env` is filled by the daemon at each deploy, never a hand edit.
-    const fix = async (device: string, stack: string, pick: AgentRunPick | undefined, managed?: string, pressedBy?: PressedBy, lines?: string): Promise<{ conversationId: string }> => {
+    const fix = async (
+        device: string,
+        stack: string,
+        { managed, lines, by, press }: Pressed & { readonly managed?: string | undefined; readonly lines?: string | undefined } = {},
+    ): Promise<{ conversationId: string }> => {
         const found = await findStack(device, stack);
         const [resource] = deviceResources(device, [found]);
         const repo = managed ?? (await repoOf(device, stack));
@@ -196,9 +208,11 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
         const log = await deps.daemon.logs(device, stack, LOG_TAIL).catch(() => "");
         const tail = plainText(log).trim().slice(-FIX_LOG_BYTES);
         const files = found.configFiles.length === 0 ? "compose no longer knows its files" : `its compose files are ${found.configFiles.join(", ")}`;
+        const state = `${resource?.state ?? "unknown"}${resource?.status === undefined ? "" : ` (${resource.status})`}`;
+        const logTail = tail === "" ? [] : [`--- stack log tail ---\n${tail}`];
         const prompt = [
             ...selectedLogs(lines),
-            `The Docker compose stack "${stack}" on the computer "${device}" is ${resource?.state ?? "unknown"}${resource?.status === undefined ? "" : ` (${resource.status})`}. Investigate and fix it.`,
+            `The Docker compose stack "${stack}" on the computer "${device}" is ${state}. Investigate and fix it.`,
             `It runs from ${found.workingDir ?? "a folder compose did not record"} on ${device}; ${files}. Reach ${device} with the devices tools: run_command there with \`docker compose -p ${stack} ps\`, \`logs\` and the like.`,
             managed !== undefined
                 ? `It is a deployment the workspace repository "${managed}" declares in .intentic/stacks.json. Read its deploys with the deployments server's environment_history tool (repo "${managed}", stack "${stack}"). Find the cause in that repository when it is a code or config problem, fix it and commit it, then redeploy with deploy_environment (repo "${managed}", stack "${stack}"). Say plainly when the cause is outside the workspace (a full disk, an unreachable dependency) rather than inventing a code change.`
@@ -208,14 +222,17 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
             managed !== undefined
                 ? `Never edit its .env on ${device}: the daemon renders it at each deploy from the secrets the owner granted the stack, and refuses to overwrite one changed by hand. A variable it lacks goes into the manifest's \`env\` (as \`{{secret:NAME}}\` for a secret), and a secret nobody stored is asked of the owner with \`secrets ask NAME --why "…"\`.`
                 : `Never put a secret's value into the conversation: a variable it is missing goes into the .env beside its compose file on ${device}, written from the sandbox's stored secrets (a \`{{secret:NAME}}\` reference in the Bash tool, then \`devices copy\` to ${device}).`,
-            ...(tail === "" ? [] : [`--- stack log tail ---\n${tail}`]),
+            ...logTail,
         ].join("\n\n");
-        return startBoardAgent(deps, deviceConnection(device), "fix", {
-            name: stack,
+        return deps.agents.start({
+            connection: deviceConnection(device),
+            stack,
+            kind: "fix",
             title: `Fix ${stack} on ${device}`,
             prompt,
-            ...(pick === undefined ? {} : { pick }),
-            ...(pressedBy === undefined ? {} : { pressedBy }),
+            nudge: [...selectedLogs(lines), `"${stack}" on ${device} is ${state} now. Carry on with fixing it.`, ...logTail].join("\n\n"),
+            pressedBy: by,
+            press,
         });
     };
 
@@ -225,9 +242,7 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
     const environment = async (
         device: string,
         stack: string,
-        given: string | undefined,
-        pick: AgentRunPick | undefined,
-        pressedBy?: PressedBy,
+        { repo: given, by, press }: Pressed & { readonly repo?: string | undefined } = {},
     ): Promise<{ conversationId: string }> => {
         const listed = await gateway(deps.daemon.stacks(device));
         const repo = given ?? (await repoOf(device, stack));
@@ -240,12 +255,15 @@ export const deviceBoard = (deps: DeviceBoardDeps) => {
             `Write the .env WITHOUT ever showing a secret's value in this conversation: build the file in the Bash tool with \`{{secret:NAME}}\` references (they are replaced with the stored values when the command runs) into a private temporary file, then \`devices copy\` it to ${device}:${folder}/.env and delete the temporary file. List the stored secrets with \`secrets list\`; for one that is missing, ask the owner with \`secrets ask NAME --why "…"\` rather than inventing a value. Keep any variable the .env there already has unless it is wrong.`,
             `Then apply it: run_command on ${device} with \`docker compose -p ${stack} up -d\` in that folder, and check its services come up.`,
         ].join("\n\n");
-        return startBoardAgent(deps, deviceConnection(device), "environment", {
-            name: stack,
+        return deps.agents.start({
+            connection: deviceConnection(device),
+            stack,
+            kind: "environment",
             title: `Environment for ${stack} on ${device}`,
             prompt,
-            ...(pick === undefined ? {} : { pick }),
-            ...(pressedBy === undefined ? {} : { pressedBy }),
+            nudge: `Carry on with setting up the environment of "${stack}" on ${device}: check what its .env has now and which variables are still missing, then apply it.`,
+            pressedBy: by,
+            press,
         });
     };
 

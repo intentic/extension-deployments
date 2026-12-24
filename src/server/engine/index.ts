@@ -7,7 +7,7 @@ import { type JsonDoc, stateDoc } from "./doc.js";
 import { createDeploysEngine, type DeploysEngine } from "./engine.js";
 import { deployEnvironments } from "./environments.js";
 import { fetchRemote, type Git, runGit } from "./git.js";
-import type { Logger } from "./lanes.js";
+import type { BookDeps, Logger } from "./lanes.js";
 import { deployPipelines } from "./pipelines.js";
 import { deploysStore, type RecordsFile, RECORDS_PATH, RecordsFileSchema } from "./records.js";
 import { createDeployWatch, type DeployWatch } from "./watch.js";
@@ -36,6 +36,7 @@ export interface DeploysOptions {
     readonly logger: Logger;
     readonly lifetime: AbortSignal;
     readonly publicUrl?: (() => string | undefined) | undefined;
+    readonly hold?: BookDeps["hold"];
     readonly git?: Git | undefined;
     readonly now?: () => number;
     readonly fetchRemote?: (dir: string) => Promise<string | undefined>;
@@ -54,6 +55,7 @@ export const createDeploys = (options: DeploysOptions): Deploys => {
         fetchRemote: fetch,
         git,
         lifetime: options.lifetime,
+        hold: options.hold,
         ...(options.now === undefined ? {} : { now: options.now }),
     });
     const watch = createDeployWatch({
@@ -101,4 +103,5 @@ export const backendDeploys = (api: ExtensionServerApi, lifetime: AbortSignal, p
         },
         lifetime,
         publicUrl,
+        hold: (label) => api.work.hold(label),
     });

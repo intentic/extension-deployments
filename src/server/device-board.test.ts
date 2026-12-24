@@ -3,14 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ORPCError } from "@orpc/server";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { AgentTurnRequest } from "./agent-turn.js";
+import type { AgentAsk } from "./board-agents.js";
 import { deviceBoard } from "./device-board.js";
 import type { DeviceDaemon, DeviceDeployed, StackOp } from "./device-daemon.js";
 import { deviceOperations } from "./device-operations.js";
 import { readFileOrUndefined } from "./discover.js";
-import { fileKomodoStore } from "./komodo-store.js";
+import { memoryDoc } from "./engine/doc.js";
+import { emptyKomodoState, type KomodoState, komodoStore } from "./komodo-store.js";
 import type { DeviceStacks } from "./native-overview.js";
-import { fileNativeStore } from "./native-store.js";
+import { type NativeState, nativeStore } from "./native-store.js";
 
 // A daemon whose answers the test sets, and which records what it was asked; `gate` holds a deploy until released, so
 // a test can look at the board while it runs.
@@ -67,7 +68,9 @@ const finished = (board: ReturnType<typeof deviceBoard>, device: string) =>
 describe("deviceBoard", () => {
     let root: string;
     let fake: ReturnType<typeof fakeDaemon>;
-    let agents: AgentTurnRequest[];
+    let agents: AgentAsk[];
+    let kept: { komodo: ReturnType<typeof memoryDoc<KomodoState>>; native: ReturnType<typeof memoryDoc<NativeState>> };
+    let holds: string[];
     let board: ReturnType<typeof deviceBoard>;
 
     beforeEach(async () => {
@@ -77,19 +80,39 @@ describe("deviceBoard", () => {
         await mkdir(join(root, "notes", ".git"), { recursive: true });
         fake = fakeDaemon();
         agents = [];
+        holds = [];
+        kept = { komodo: memoryDoc(emptyKomodoState()), native: memoryDoc<NativeState>({ memory: {} }) };
         board = deviceBoard(deps());
     });
 
     const deps = () => ({
         daemon: fake.daemon,
-        store: fileKomodoStore(join(root, "state", "komodo.json")),
-        memory: fileNativeStore(join(root, "state", "native.json")),
-        operations: deviceOperations(),
+        store: komodoStore(kept.komodo),
+        memory: nativeStore(kept.native),
+        operations: deviceOperations({
+            hold: (label) => {
+                holds.push(label);
+                return { dispose: () => void holds.splice(holds.indexOf(label), 1) };
+            },
+        }),
         scan: { root, read: readFileOrUndefined },
         repoDirs: async () => [join(root, "notes"), join(root, "shop")],
-        startAgent: async (request: AgentTurnRequest) => {
-            agents.push(request);
-            return { conversationId: "c1" };
+        agents: {
+            start: async (ask: AgentAsk) => {
+                agents.push(ask);
+                return { conversationId: "c1" };
+            },
+            on: async (connection: string, stacks: Iterable<string>) =>
+                [...new Set(stacks)].map((stack) => ({
+                    stack,
+                    kind: "fix" as const,
+                    conversationId: `${connection}/${stack}`,
+                    startedAt: 1,
+                    stance: "working" as const,
+                    ongoing: true,
+                    label: "Agent working",
+                    hint: "",
+                })),
         },
         log: () => {},
     });
@@ -122,9 +145,12 @@ describe("deviceBoard", () => {
         const running = await board.overview("z440");
         expect(running.operations).toMatchObject([{ stack: "shop", action: "deploy", repo: "shop", by: "person" }]);
         expect(running.operations[0]?.finishedAt).toBeUndefined();
+        // A restart of the sandbox that can wait waits for it.
+        expect(holds).toEqual(["Deploying shop"]);
 
         fake.finishDeploy({ stack: "shop", path: "/srv/shop", commit: "a".repeat(40), output: "Started" });
         await finished(board, "z440");
+        expect(holds).toEqual([]);
         fake.setStacks({
             root: "/srv",
             stacks: [
@@ -172,25 +198,24 @@ describe("deviceBoard", () => {
 
     test("an environment turn names the folder and keeps secret values out of the conversation", async () => {
         fake.setStacks({ root: "/srv", stacks: [] });
-        const pressedBy = { kind: "person", assertion: "owner-pressed" };
-        await board.environment("z440", "shop", "shop", { agent: "claude", model: "claude-opus-4-8" }, pressedBy);
+        // SAFETY: a caller is passed on as it came; nothing here reads it.
+        const by = { kind: "person", assertion: "owner-pressed" } as unknown as AgentAsk["pressedBy"];
+        const press = { pick: { agent: "claude", model: "claude-opus-4-8" } };
+        await board.environment("z440", "shop", { repo: "shop", by, press });
         expect(agents).toHaveLength(1);
         // The pick rides with whoever made it, or the sandbox runs the turn on the job's setup.
-        expect(agents[0]).toMatchObject({ pick: { agent: "claude", model: "claude-opus-4-8" }, pressedBy });
-        expect(agents[0]?.kind).toBe("deploy-env");
+        expect(agents[0]).toMatchObject({ connection: "device:z440", stack: "shop", kind: "environment", press, pressedBy: by });
         expect(agents[0]?.prompt).toContain("/srv/shop");
         expect(agents[0]?.prompt).toContain("{{secret:NAME}}");
     });
 
-    test("conversations survive a backend restart and an unreachable computer, then expire after two hours", async () => {
-        let clock = 50;
-        const original = deviceBoard({ ...deps(), now: () => clock });
-        await original.environment("rog", "shop", "shop", undefined);
-        const restarted = deviceBoard({ ...deps(), now: () => clock });
+    test("the board names who is on its stacks, a computer that does not answer by the ones it knew", async () => {
+        const service = { service: "web", container: "web-1", image: "web", state: "running", status: "Up 1 second" };
+        fake.setStacks({ root: "/srv", stacks: [{ name: "web", status: "running(1)", configFiles: [], managed: false, sandbox: false, services: [service] }] });
+        await deps().store.link("device:rog", "shop", "shop");
+        expect((await board.overview("rog")).agents.map((agent) => agent.conversationId)).toEqual(["device:rog/web", "device:rog/shop"]);
         fake.setStacks(new Error("offline"));
-        expect((await restarted.overview("rog")).agents).toEqual([{ stack: "shop", kind: "environment", conversationId: "c1", startedAt: 50 }]);
-        clock += 2 * 60 * 60_000 + 1;
-        expect((await restarted.overview("rog")).agents).toEqual([]);
+        expect((await board.overview("rog")).agents.map((agent) => agent.conversationId)).toEqual(["device:rog/web", "device:rog/shop"]);
     });
 
     test("a managed environment's fix ships through its manifest, never a hand-written .env", async () => {
@@ -208,7 +233,7 @@ describe("deviceBoard", () => {
                 },
             ],
         });
-        await board.fix("z440", "production", undefined, "shop");
+        await board.fix("z440", "production", { managed: "shop" });
         expect(agents[0]?.prompt).toContain(`deploy_environment (repo "shop", stack "production")`);
         expect(agents[0]?.prompt).toContain("Never edit its .env");
         expect(agents[0]?.prompt).not.toContain("deploy_to_device");

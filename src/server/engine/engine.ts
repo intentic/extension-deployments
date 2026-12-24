@@ -58,6 +58,7 @@ export interface EngineDeps {
     readonly fetchRemote: (dir: string) => Promise<string | undefined>;
     readonly git?: Git | undefined;
     readonly lifetime?: AbortSignal | undefined;
+    readonly hold?: BookDeps["hold"];
     readonly now?: () => number;
 }
 
@@ -223,7 +224,7 @@ const recover = async (book: RecordBook, kick: (key: string) => void): Promise<v
 
 export const createDeploysEngine = (deps: EngineDeps): DeploysEngine => {
     const now = deps.now ?? Date.now;
-    const bookDeps: BookDeps = { store: deps.store, dispatch: deps.daemon.dispatch, logger: deps.logger, now };
+    const bookDeps: BookDeps = { store: deps.store, dispatch: deps.daemon.dispatch, logger: deps.logger, now, hold: deps.hold };
     const book = createRecordBook(bookDeps);
     const run: RunDeps = { root: deps.root, daemon: deps.daemon, git: deps.git, lifetime: deps.lifetime };
     const lanes = createLanes(book, run);

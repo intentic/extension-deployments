@@ -8,7 +8,7 @@
   "category": "work",
   "icon": "box",
   "engines": {
-    "intentic": "^2.53.0"
+    "intentic": "^2.92.0"
   },
   "entry": "dist/extension.js",
   "server": "dist/server.js",
@@ -18,8 +18,10 @@
       "POST /stack-grants/grant",
       "POST /stack-grants/revoke"
     ],
+    "work": true,
     "daemon": [
       "GET /capabilities/*/connection",
+      "GET /agents",
       "POST /agent",
       "GET /system/devices",
       "GET /system/devices/*/stacks",

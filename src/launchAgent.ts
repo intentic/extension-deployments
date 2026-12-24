@@ -1,26 +1,27 @@
-import type { IntenticApi } from "@intentic/extension-api";
-import { deviceOf, isDeviceConnection } from "./contract";
+import type { AgentLaunchCard } from "@intentic/extension-api";
+import type { AgentRunPicker } from "@intentic/extension-ui";
+import { runPickOf } from "@intentic/sandbox-contract/schemas/agent";
+import { type AgentPress, connectionRoutes, DeployFixResponseSchema, deviceOf, type DeployResource, isDeviceConnection } from "./contract";
+import { host } from "./host";
 
-// `api.chat.launchAgent`: the agents board opens at the press with a card standing in for the agent while `start` runs,
-// hands over to the agent's own card once `start` answers with its conversation, and says a refusal on that card, or as
-// a toast once the reader has left the board, before throwing it back. The host has it since protocol 2.39.0 and this
-// manifest's `engines` (^2.53.0) keeps the extension off any host without it, but the @intentic/extension-api this
-// package is pinned to (1.363.0, protocol 2.34.0) predates it, so it is typed here exactly as the published API
-// declares it, until the pin moves.
+// The two presses that put an agent on a stack, behind the agents board's launch card (`api.chat.launchAgent`): the board
+// opens at the press, the card hands over to the agent's own, or to the one already on it, and a refusal is said there, or
+// as a toast once the reader has left. So nothing is said here a second time, and each press names its connection as it was
+// when pressed, never as the route reads once the reader is on the board.
 
-export interface AgentLaunchCard {
-    // The title the agent's own card will wear, so one card hands over to the other.
-    readonly title: string;
-    // What the start is waiting on, in a few words; the card counts the seconds beside it.
-    readonly note?: string | undefined;
-}
-
-type ChatWithLaunch = IntenticApi[`chat`] & {
-    launchAgent<T extends { readonly conversationId: string }>(card: AgentLaunchCard, start: () => Promise<T>): Promise<T>;
+const launch = async (card: AgentLaunchCard, connection: string, route: string, body: Readonly<Record<string, unknown>>): Promise<void> => {
+    await host()
+        .chat.launchAgent(card, async () =>
+            DeployFixResponseSchema.parse(
+                await host().backend.json(`${connectionRoutes(connection)}/${route}`, {
+                    method: `POST`,
+                    headers: { "content-type": `application/json` },
+                    body: JSON.stringify(body),
+                }),
+            ),
+        )
+        .catch(() => undefined);
 };
-
-export const launchAgent = <T extends { readonly conversationId: string }>(api: IntenticApi, card: AgentLaunchCard, start: () => Promise<T>): Promise<T> =>
-    (api.chat as ChatWithLaunch).launchAgent(card, start);
 
 // The cards a press here stands in with, titled as the backend titles the agent it starts (server.ts for a Komodo,
 // device-board.ts for a computer), so the stand-in and the agent's own card read as one.
@@ -33,3 +34,22 @@ export const environmentCard = (connection: string, stack: string): AgentLaunchC
     title: `Environment for ${stack} on ${deviceOf(connection)}`,
     note: `Reading where it runs`,
 });
+
+/** What the run button asks: the caret's pick (the job's own model too, for a booked run), its verb and its booking. The
+ *  button goes back to the job's setup, so the next press inherits none of it. */
+export const pressOf = (picker: AgentRunPicker): AgentPress => {
+    const booking = picker.booking.value;
+    const model = picker.model.value;
+    const named = picker.overridden.value || (booking !== undefined && model.model !== ``);
+    const press: AgentPress = { ...(named ? { pick: runPickOf(model) } : {}), mode: picker.resume.value, ...booking };
+    picker.clear();
+    return press;
+};
+
+/** Puts an agent on a resource, seeded with its state and log; `lines` the reader picked are asked about first. */
+export const startFix = (connection: string, { resource, press, lines }: { resource: DeployResource; press: AgentPress; lines?: string | undefined }): Promise<void> =>
+    launch(fixCard(connection, resource), connection, `fix`, { ...press, kind: resource.kind, id: resource.id, lines: lines?.slice(0, 20_000) });
+
+/** Device boards: an agent that fills a stack's `.env` from the stored secrets. */
+export const startEnvironment = (connection: string, { stack, repo }: { stack: string; repo?: string | undefined }): Promise<void> =>
+    launch(environmentCard(connection, stack), connection, `environment`, { stack, repo });

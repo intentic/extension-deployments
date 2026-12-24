@@ -1,25 +1,27 @@
 <!-- The stack's log, every service in one stream, followed while the tab is open: the service picked in the table above
      narrows it, an error reads in its ink, and lines are picked by pressing them (shift for a run) to hand to an agent. -->
 <script setup lang="ts">
-import { AgentRunButton, type AgentRunChoice, Await, Button, useAgentRunPick } from "@intentic/extension-ui";
+import { AgentRunButton, type AgentRunAttempt, Await, Button, useAgentRunPick } from "@intentic/extension-ui";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
-import type { DeployLogsResponse, DeployResource } from "../contract";
+import { type AgentPress, type DeployLogsResponse, type DeployResource, FIX_JOB } from "../contract";
 import { host } from "../host";
-import { useResourceLogs } from "../useDeploymentBoard";
+import { pressOf } from "../launchAgent";
+import { useResourceLogs } from "../useEstate";
 import { linesOf, logLines, pickedText, pickLines } from "./logLines";
 
-const { connection, resource, service, busy } = defineProps<{
+const { connection, resource, service, busy, attempt } = defineProps<{
     connection: string;
     resource: DeployResource;
     service: string | undefined;
     busy: boolean;
+    /** An earlier fix that ended, for the button to carry on or start over from. */
+    attempt: AgentRunAttempt | undefined;
 }>();
-const emit = defineEmits<{ ask: [lines: string, pick: AgentRunChoice | undefined] }>();
+const emit = defineEmits<{ ask: [lines: string, press: AgentPress] }>();
 
 const logs = useResourceLogs(
     () => connection,
     () => resource,
-    () => true,
 );
 const textOf = (log: DeployLogsResponse): string => [log.stdout, log.stderr].filter((part) => part.trim() !== ``).join(`\n`);
 const all = computed(() => (logs.value.state === `ready` ? logLines(textOf(logs.value.data)) : []));
@@ -40,10 +42,13 @@ watch(
     () => clear(),
 );
 
-const fixModel = useAgentRunPick(() => host().models, `deployment-fix`);
+const picker = useAgentRunPick(
+    () => host().models,
+    FIX_JOB,
+    () => attempt,
+);
 const ask = (): void => {
-    emit(`ask`, pickedText(all.value, picked.value), fixModel.overridden.value ? fixModel.model.value : undefined);
-    fixModel.clear();
+    emit(`ask`, pickedText(all.value, picked.value), pressOf(picker));
     clear();
 };
 
@@ -110,7 +115,7 @@ watch(
                         icon="sparkles"
                         size="small"
                         tier="boring"
-                        :picker="fixModel"
+                        :picker="picker"
                         :loading="busy"
                         :disabled="busy"
                         @run="ask"

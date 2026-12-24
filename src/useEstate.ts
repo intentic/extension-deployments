@@ -4,6 +4,8 @@ import { computed, type Ref } from "vue";
 import {
     connectionRoutes,
     type DeployAction,
+    type DeployLogsResponse,
+    DeployLogsResponseSchema,
     type DeployResource,
     type EnvironmentRecordsResponse,
     EnvironmentRecordsResponseSchema,
@@ -115,6 +117,21 @@ export interface StackRef {
 
 const inspectRead = <T>(ref: StackRef, what: string, body: Readonly<Record<string, unknown>>, parse: (value: unknown) => T) => async (): Promise<T> =>
     parse(await host().backend.json(`${connectionRoutes(ref.connection)}/${what}`, post({ stack: ref.stack, ...body })));
+
+// An open log follows the container, like a terminal; a closed one is not read at all.
+const LOG_POLL_MS = 5_000;
+
+/** One resource's log tail, read and followed while its tab shows it. */
+export function useResourceLogs(connection: () => string, resource: () => DeployResource) {
+    const api = host();
+    const { loaded } = api.sandbox.query({
+        queryKey: computed(() => api.sandbox.key(`komodo-logs`, connection(), resource().kind, resource().id)),
+        queryFn: async (): Promise<DeployLogsResponse> =>
+            DeployLogsResponseSchema.parse(await api.backend.json(`${connectionRoutes(connection())}/logs`, post({ kind: resource().kind, id: resource().id }))),
+        refetchInterval: LOG_POLL_MS,
+    });
+    return loaded;
+}
 
 /** The open stack's live figures, a sample every five seconds while the inspector shows it. */
 export function useStackStats(ref: () => StackRef | undefined) {

@@ -1,4 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
+import type { Disposable } from "@intentic/extension-api";
 import type { ListenerMessageWire } from "../../deploysWire.js";
 import { deployMessageOf } from "./events.js";
 import { type DeployRecord, type DeploysStore, recordId, stackKey } from "./records.js";
@@ -18,6 +19,8 @@ export interface BookDeps {
     readonly dispatch: (message: ListenerMessageWire) => Promise<void>;
     readonly logger: Logger;
     readonly now: () => number;
+    // Says the backend is working, so a restart that can wait waits for the deploy (`api.work.hold`).
+    readonly hold?: ((label: string) => Disposable) | undefined;
 }
 
 // Every write of a record goes through here: told to the in-process listeners each time, and at its end to the owner's
@@ -73,7 +76,7 @@ export const createRecordBook = (deps: BookDeps) => {
             endedAt: stamp(),
             error: `A newer deploy (${newer.id}, at ${newer.commit.slice(0, 12)}) replaced it while it waited.`,
         });
-    return { store: deps.store, now: deps.now, logger: deps.logger, stamp, listeners, endings, handling, publish, settle, write, end, supersededBy };
+    return { store: deps.store, now: deps.now, logger: deps.logger, hold: deps.hold, stamp, listeners, endings, handling, publish, settle, write, end, supersededBy };
 };
 export type RecordBook = ReturnType<typeof createRecordBook>;
 
@@ -136,6 +139,7 @@ const endFailed = async (book: RecordBook, run: RunDeps, record: DeployRecord, t
 // One record, from running to its end.
 const executeRecord = async (book: RecordBook, run: RunDeps, record: DeployRecord): Promise<void> => {
     book.handling.add(record.id);
+    const held = book.hold?.(`Deploying ${record.stack} to ${record.device}`);
     try {
         const firstHere = (await lastGood(book, record.repo, record.stack)) === undefined;
         const tried = await attemptDeploy(run, record, firstHere).catch(
@@ -154,6 +158,7 @@ const executeRecord = async (book: RecordBook, run: RunDeps, record: DeployRecor
             await book.end(record.id, ended(tried));
         }
     } finally {
+        held?.dispose();
         book.handling.delete(record.id);
     }
 };

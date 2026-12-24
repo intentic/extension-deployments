@@ -1,5 +1,8 @@
 import { defineConfig } from "vite";
 
+/* Only the contract modules the code imports are kept. */
+const SIDE_EFFECT_FREE = /[\\/]node_modules[\\/]@intentic[\\/](?:sandbox-contract|base|constants)[\\/]/;
+
 /* The backend bundle: dist/server.js, the manifest's `server` entry; nothing but node builtins is provided at runtime. */
 export default defineConfig({
     build: {
@@ -7,7 +10,10 @@ export default defineConfig({
         outDir: "dist",
         emptyOutDir: false,
         target: "node22",
-        rollupOptions: { output: { entryFileNames: "server.js" } },
+        rollupOptions: {
+            treeshake: { moduleSideEffects: (id: string) => (SIDE_EFFECT_FREE.test(id) ? false : undefined) },
+            output: { entryFileNames: "server.js" },
+        },
     },
     ssr: { noExternal: true },
 });

@@ -11,28 +11,26 @@ import {
     RowGroup,
     SkeletonRows,
     SplitView,
-    type AgentRunChoice,
     timeAgo,
     useNarrow,
     useNow,
 } from "@intentic/extension-ui";
-import { computed, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, watch } from "vue";
 import { markDeploymentsSeen } from "./attention";
 import ChangeFeed from "./board/ChangeFeed.vue";
 import EstateRail from "./board/EstateRail.vue";
 import MachineGroup from "./board/MachineGroup.vue";
 import Pipelines from "./board/Pipelines.vue";
 import { type Change, changesOf, type FeedWindow, stackRef, WINDOW_MS, windowOf } from "./changes";
-import { type DeployAction, type DeployResource, type DeployService, deviceConnection, deviceOf, isDeviceConnection } from "./contract";
+import { type AgentPress, type DeployAction, type DeployAgent, type DeployResource, type DeployService, deviceConnection, deviceOf, isDeviceConnection } from "./contract";
 import DeployDialog, { type DeployTarget } from "./DeployDialog.vue";
 import type { DeployEnvironmentWire, StackRefWire } from "./deploysWire";
 import { type BoardRead, estateOf, type InspectorTab, type Scope, scopeOf, showOf, type StackPart, tabOf, viewOf } from "./estate";
 import HostStackDialog from "./HostStackDialog.vue";
 import { host } from "./host";
-import StackInspector, { type BoardAgent, type InspectorPresses } from "./inspector/StackInspector.vue";
-import { environmentCard, fixCard, launchAgent } from "./launchAgent";
-import { isPressing, press, pressFailure } from "./presses";
-import { startEnvironment, startFix } from "./useDeploymentBoard";
+import StackInspector, { type InspectorPresses } from "./inspector/StackInspector.vue";
+import { startEnvironment, startFix } from "./launchAgent";
+import { isPressing, press, type Press, pressFailure, watchPresses } from "./presses";
 import { useEnvironments } from "./useEnvironments";
 import { actOn, deployRepo, linkRepo, useEstateBoards, useRecordsWithin } from "./useEstate";
 
@@ -262,28 +260,18 @@ const stacked = useNarrow(board, 74);
 
 // ---- agents -------------------------------------------------------------------------------------------------------
 
-// The fix and .env turns this board started, per stack (the backend remembers the last two hours of them).
-const agentsBy = computed(() => {
-    const map = new Map<string, BoardAgent>();
-    for (const read of boards.reads.value) {
-        const agents = read.board?.agents ?? [];
-        for (const agent of agents) {
-            const part = estate.value.stacks.find((candidate) => candidate.connection === read.connection && candidate.name === agent.stack);
-            const known = part === undefined ? undefined : map.get(part.key);
-            if (part !== undefined && (known === undefined || known.startedAt < agent.startedAt)) {
-                map.set(part.key, agent);
-            }
-        }
-    }
-    return map;
-});
-const agentKeys = computed(() => new Set(agentsBy.value.keys()));
+// The agents this board put on a stack; its row marks only one still in play.
+const agentsOn = (part: StackPart): readonly DeployAgent[] => (readOf(part.connection)?.board?.agents ?? []).filter((agent) => agent.stack === part.name);
+const agentKeys = computed(() => new Set(estate.value.stacks.filter((part) => agentsOn(part).some((agent) => agent.ongoing)).map((part) => part.key)));
 
 // ---- presses ------------------------------------------------------------------------------------------------------
 
 // Every press on a stack is keyed by its part, so its busy and its refusal follow it across leaving and coming back.
+const watching = watchPresses();
+onScopeDispose(() => watching.dispose());
 const busyOn = (part: StackPart): boolean => isPressing(part.connection, part.key);
-const failureOf = (part: StackPart): string | undefined => pressFailure(part.connection, part.key);
+const shellKey = (part: StackPart): string => `${part.key}:shell`;
+const failureOf = (part: StackPart): string | undefined => pressFailure(part.connection, part.key) ?? pressFailure(part.connection, shellKey(part));
 const canGrant = computed(() => {
     const role = api.sandbox.role();
     return role === `owner` || role === `maintainer`;
@@ -293,43 +281,77 @@ const operationFailure = (part: StackPart): string | undefined => {
     return latest?.error === undefined ? undefined : `${latest.action === `deploy` ? `The deploy` : `The ${latest.action}`} failed: ${latest.error}`;
 };
 
-const pressOn = (part: StackPart, work: () => Promise<unknown>): Promise<boolean> =>
-    press(part.connection, { busy: part.key, failure: part.key }, async () => {
-        await work();
-        await boards.refresh(part.connection);
+const pressOn = (part: StackPart, { work, ...said }: Press): void =>
+    void press(part.connection, part.key, {
+        ...said,
+        work: async () => {
+            await work();
+            await boards.refresh(part.connection);
+        },
+    });
+const ACTION_WORDS: Readonly<Record<DeployAction, { readonly doing: string; readonly verb: string }>> = {
+    deploy: { doing: `Redeploying`, verb: `redeploy` },
+    pull: { doing: `Updating`, verb: `update` },
+    restart: { doing: `Restarting`, verb: `restart` },
+    start: { doing: `Starting`, verb: `start` },
+    stop: { doing: `Stopping`, verb: `stop` },
+};
+const promoteOn = (part: StackPart, from: DeployEnvironmentWire, to: string): void =>
+    pressOn(part, {
+        what: `Promoting ${from.stack} to ${to}`,
+        failed: `Couldn't promote ${from.stack} to ${to}`,
+        work: () => environments.promote.mutateAsync({ repo: from.repo, from: from.stack, to }),
     });
 
-type TerminalWithDevice = { readonly openDevice?: (input: { device: string; container?: string; title?: string }) => Promise<void> };
 const pressesFor = (part: StackPart): InspectorPresses => ({
-    act: (resource: DeployResource, action: DeployAction) => pressOn(part, () => actOn(part.connection, resource, action)),
-    fix: (resource: DeployResource, pick: AgentRunChoice | undefined, lines?: string) =>
-        press(part.connection, { busy: part.key, failure: part.key }, () =>
-            launchAgent(api, fixCard(part.connection, resource), () => startFix(part.connection, { resource, pick, lines })),
-        ),
-    environment: (stack: string) =>
-        press(part.connection, { busy: part.key, failure: part.key }, () =>
-            launchAgent(api, environmentCard(part.connection, stack), () => startEnvironment(part.connection, { stack })),
-        ),
-    deploy: (environment: DeployEnvironmentWire) => pressOn(part, () => environments.deploy.mutateAsync(environment)),
+    act: (resource: DeployResource, action: DeployAction) =>
+        pressOn(part, {
+            what: `${ACTION_WORDS[action].doing} ${part.name}`,
+            failed: `Couldn't ${ACTION_WORDS[action].verb} ${part.name}`,
+            work: () => actOn(part.connection, resource, action),
+        }),
+    fix: (resource: DeployResource, asked: AgentPress, lines?: string) => void startFix(part.connection, { resource, press: asked, lines }),
+    environment: (stack: string) => void startEnvironment(part.connection, { stack }),
+    deploy: (environment: DeployEnvironmentWire) =>
+        pressOn(part, {
+            what: `Queueing a deploy of ${part.name}`,
+            failed: `Couldn't deploy ${part.name}`,
+            work: () => environments.deploy.mutateAsync(environment),
+        }),
     rollback: (environment: DeployEnvironmentWire, to: string | undefined) =>
-        pressOn(part, () => environments.rollback.mutateAsync({ repo: environment.repo, stack: environment.stack, to })),
-    promote: (environment: DeployEnvironmentWire, to: string) =>
-        pressOn(part, () => environments.promote.mutateAsync({ repo: environment.repo, from: environment.stack, to })),
-    grant: (environment: DeployEnvironmentWire) => pressOn(part, () => environments.grant.mutateAsync(environment)),
-    revoke: (environment: DeployEnvironmentWire) => pressOn(part, () => environments.revoke.mutateAsync(environment)),
-    link: (repo: string, stack: string) => pressOn(part, () => linkRepo(part.connection, repo, stack)),
+        pressOn(part, {
+            what: `Rolling ${part.name} back`,
+            failed: `Couldn't roll ${part.name} back`,
+            work: () => environments.rollback.mutateAsync({ repo: environment.repo, stack: environment.stack, to }),
+        }),
+    promote: (environment: DeployEnvironmentWire, to: string) => promoteOn(part, environment, to),
+    grant: (environment: DeployEnvironmentWire) =>
+        pressOn(part, {
+            what: `Granting ${part.name} its secrets`,
+            failed: `Couldn't grant ${part.name} its secrets`,
+            work: () => environments.grant.mutateAsync(environment),
+        }),
+    revoke: (environment: DeployEnvironmentWire) =>
+        pressOn(part, {
+            what: `Revoking ${part.name}'s secrets`,
+            failed: `Couldn't revoke ${part.name}'s secrets`,
+            work: () => environments.revoke.mutateAsync(environment),
+        }),
+    link: (repo: string, stack: string) =>
+        pressOn(part, { what: `Linking ${repo} to ${stack}`, failed: `Couldn't link ${repo} to ${stack}`, work: () => linkRepo(part.connection, repo, stack) }),
+    // Under a key of its own: a shell opens while the stack is busy with something else.
     shell: (picked: DeployService) =>
-        press(part.connection, { busy: `${part.key}:shell`, failure: part.key }, async () => {
-            const terminal = api.terminal as TerminalWithDevice;
-            if (terminal.openDevice === undefined) {
-                throw new Error(`This Intentic cannot open a shell in a container yet.`);
-            }
-            const machine = estate.value.machines.find((candidate) => candidate.key === part.machine);
-            await terminal.openDevice({
-                device: deviceOf(part.connection),
-                container: picked.container ?? picked.name,
-                title: `${picked.name} on ${machine?.name ?? deviceOf(part.connection)}`,
-            });
+        void press(part.connection, shellKey(part), {
+            what: `Opening a shell in ${picked.name}`,
+            failed: `Couldn't open a shell in ${picked.name}`,
+            work: async () => {
+                const machine = estate.value.machines.find((candidate) => candidate.key === part.machine);
+                await api.terminal.openDevice({
+                    device: deviceOf(part.connection),
+                    container: picked.container ?? picked.name,
+                    title: `${picked.name} on ${machine?.name ?? deviceOf(part.connection)}`,
+                });
+            },
         }),
 });
 
@@ -343,14 +365,14 @@ const pipelineBusy = (environment: DeployEnvironmentWire): boolean => {
 const pipelineDeploy = (environment: DeployEnvironmentWire): void => {
     const part = environmentPart(environment);
     if (part !== undefined) {
-        void pressesFor(part).deploy(environment);
+        pressesFor(part).deploy(environment);
     }
 };
 const pipelinePromote = (from: DeployEnvironmentWire, to: string): void => {
     const target = environmentList.value.find((environment) => environment.repo === from.repo && environment.stack === to);
     const part = target === undefined ? environmentPart(from) : environmentPart(target);
     if (part !== undefined) {
-        void pressOn(part, () => environments.promote.mutateAsync({ repo: from.repo, from: from.stack, to }));
+        promoteOn(part, from, to);
     }
 };
 
@@ -379,10 +401,8 @@ const runDeploy = async (input: { device: string; repo: string; stack: string })
     await deployRepo(connection, { repo: input.repo, stack: input.stack });
     await boards.refresh(connection);
 };
-const setUpEnvironment = (input: { device: string; repo: string; stack: string }): Promise<unknown> => {
-    const connection = deviceConnection(input.device);
-    return launchAgent(api, environmentCard(connection, input.stack), () => startEnvironment(connection, { stack: input.stack, repo: input.repo }));
-};
+const setUpEnvironment = (input: { device: string; repo: string; stack: string }): Promise<void> =>
+    startEnvironment(deviceConnection(input.device), { stack: input.stack, repo: input.repo });
 
 // ---- Komodo -------------------------------------------------------------------------------------------------------
 
@@ -414,7 +434,6 @@ const runHostStack = async (input: { server: string; folder: string; name?: stri
 const nothingYet = computed(
     () => boards.loaded.value.state === `ready` && estate.value.stacks.length === 0 && estate.value.machines.every((machine) => machine.reachable),
 );
-const openAgent = (conversationId: string): void => api.chat.openSession(conversationId);
 </script>
 
 <template>
@@ -477,11 +496,10 @@ const openAgent = (conversationId: string): void => api.chat.openSession(convers
                         :busy="busyOn(opened)"
                         :error="failureOf(opened) ?? operationFailure(opened)"
                         :can-grant="canGrant"
-                        :agent="agentsBy.get(opened.key)"
+                        :agents="agentsOn(opened)"
                         :presses="pressesFor(opened)"
                         @tab="setTab"
                         @service="setService"
-                        @open-agent="openAgent"
                     />
                 </div>
 
