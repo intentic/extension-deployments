@@ -3,22 +3,24 @@ import { sandboxNote } from "./sandboxNote";
 
 describe("sandboxNote", () => {
     test("names a computer's sandboxes, running first, and where they are managed", () => {
-        const note = sandboxNote("rog", [
-            { name: "mig", running: false },
-            { name: "intentic", running: true },
-            { name: "translations", running: true },
-        ]);
-        expect(note?.title).toBe("3 sandboxes also on rog");
-        expect(note?.description).toBe(
-            "Running: intentic, translations. Stopped or asleep: mig. Sandboxes aren't compose stacks, so they're managed on Devices, not here.",
-        );
+        expect(
+            sandboxNote("rog", [
+                { name: "mig", running: false },
+                { name: "intentic", running: true },
+                { name: "translations", running: true },
+            ]),
+        ).toEqual({
+            title: "Sandboxes on rog",
+            rows: [
+                { label: "Running", value: "intentic, translations" },
+                { label: "Stopped", value: "mig" },
+            ],
+            note: "Managed on Devices",
+        });
     });
 
-    test("one sandbox is said in the singular, and a side with none running says only what it has", () => {
-        expect(sandboxNote("z440", [{ name: "web", running: false }])).toEqual({
-            title: "1 sandbox also on z440",
-            description: "Stopped or asleep: web. Sandboxes aren't compose stacks, so they're managed on Devices, not here.",
-        });
+    test("a side with none says nothing", () => {
+        expect(sandboxNote("z440", [{ name: "web", running: false }])?.rows).toEqual([{ label: "Stopped", value: "web" }]);
     });
 
     test("says nothing when the computer runs none, or nobody could look", () => {

@@ -532,7 +532,9 @@ const nothingYet = computed(
                                 :key="view.machine.key"
                                 :view="view"
                                 :agents="agentKeys"
+                                :alone="scope.kind === `computer` && search.trim() === ``"
                                 @open="(part) => openPart(part)"
+                                @show="setScope({ kind: `computer`, key: view.machine.key })"
                                 @retry="boards.refresh(view.machine.connection)"
                                 @devices="api.navigate(`/devices`)"
                             />

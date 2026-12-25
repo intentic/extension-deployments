@@ -1,13 +1,18 @@
-<!-- THE INDEX: everything, what needs somebody, what is stopped, then each computer and each repository's pipeline, with
-     counts, and a point where something is wrong. It is a way around the page, never a step before it: the page opens on
-     everything. The computer being read unfolds into its stacks, so the ones beside the open stack are a press away and
-     the others stay one line each, however many there are. Typing finds across all of them. Too narrow for a column, it
-     is a picker over the list, and the way back over an open stack. -->
+<!-- THE INDEX: everything, what needs somebody, what is stopped, then each computer and each repository's pipeline. It is a
+     way around the page, never a step before it: the page opens on everything. A computer says all of itself in its two
+     lines: how it stands, what runs there by name (the ones in trouble first, in their ink) and the room it has left, so
+     nothing has to be unfolded to be read (2026-12-25: until then a chevron, a count, and a tree behind them). Only while
+     a stack is open do the names under its computer become rows, so the ones beside it are a press away. Typing finds
+     across all of them. Too narrow for a column, it is a picker over the list, and the way back over an open stack. -->
 <script setup lang="ts">
-import { Button, Icon, type IconName, type NavGroup, NavRail, Picker, type PickerOptions, Row, SearchBar, SkeletonRows, useCompact } from "@intentic/extension-ui";
+import { Button, Icon, type IconName, type NavGroup, NavRail, Picker, type PickerOptions, Row, SearchBar, SkeletonRows, toneInk, useCompact } from "@intentic/extension-ui";
 import { computed } from "vue";
-import { type Estate, holds, type MachinePart, machineTone, type NeedTone, type Scope, scopeOf, showOf, type StackPart, tallyOf, viewOf } from "../estate";
-import StackMark from "./StackMark.vue";
+import { type Estate, holds, type MachinePart, machineTone, type NeedTone, placeWords, type Scope, scopeOf, showOf, type StackPart, tallyOf, viewOf } from "../estate";
+import { lasting, roomOf, tightest } from "../room";
+import { machineMark, stackMark } from "./marks";
+import RoomGauge from "./RoomGauge.vue";
+import { percentLeft } from "./roomWords";
+import StateMark from "./StateMark.vue";
 
 const { estate, scope, openKey, repos, reading } = defineProps<{
     estate: Estate;
@@ -24,7 +29,6 @@ const emit = defineEmits<{ scope: [scope: Scope]; open: [part: StackPart]; close
 const compact = useCompact();
 const searching = computed(() => query.value.trim() !== ``);
 const tally = computed(() => tallyOf(estate));
-const places = computed(() => new Map(estate.machines.map((machine) => [machine.key, machine])));
 
 interface Entry {
     readonly key: string;
@@ -33,6 +37,8 @@ interface Entry {
     readonly count: number;
     readonly tone: NeedTone | undefined;
     readonly icon?: IconName;
+    /** The computer it leads to. */
+    readonly machine?: MachinePart;
 }
 const whole = computed<Entry[]>(() => [
     { key: `all`, label: `All stacks`, icon: `boxes`, scope: { kind: `all` }, count: tally.value.all, tone: undefined },
@@ -48,6 +54,7 @@ const computers = computed<Entry[]>(() =>
         scope: { kind: `computer`, key: machine.key },
         count: machine.stacks.length + machine.resting.length,
         tone: machineTone(machine),
+        machine,
     })),
 );
 const pipelines = computed<Entry[]>(() =>
@@ -57,14 +64,11 @@ const pipelines = computed<Entry[]>(() =>
 /** A line of the index: a place, or a stack under the computer it unfolds. */
 type Line = { readonly key: string; readonly entry: Entry; readonly part?: undefined } | { readonly key: string; readonly part: StackPart; readonly entry?: undefined };
 
-const unfolded = (machine: MachinePart): boolean => (openKey === undefined ? scope.kind === `computer` && scope.key === machine.key : holds(machine, openKey));
-const linesOf = (entry: Entry): Line[] => {
-    const machine = places.value.get(entry.key);
-    return [
-        { key: entry.key, entry },
-        ...(machine === undefined || !unfolded(machine) ? [] : [...machine.stacks, ...machine.resting].map((part): Line => ({ key: part.key, part }))),
-    ];
-};
+const unfolded = (entry: Entry): boolean => entry.machine !== undefined && holds(entry.machine, openKey);
+const linesOf = (entry: Entry): Line[] => [
+    { key: entry.key, entry },
+    ...(entry.machine === undefined || !unfolded(entry) ? [] : [...entry.machine.stacks, ...entry.machine.resting].map((part): Line => ({ key: part.key, part }))),
+];
 const groups = computed<NavGroup<Line>[]>(() => {
     if (reading) {
         return [];
@@ -85,13 +89,20 @@ const go = (next: Scope): void => {
     emit(`scope`, next);
 };
 
-// The same index as one control. A picker has no point to draw, so a computer in trouble says it in words.
+// The same index as one control. A picker has neither a point nor a bar to draw, so it says both in words.
 const show = computed({ get: () => showOf(scope) ?? ``, set: (value: string) => go(scopeOf(value)) });
-const optionOf = (entry: Entry) => ({
-    value: showOf(entry.scope) ?? ``,
-    label: entry.label,
-    description: entry.tone === undefined || entry.key === `needs` ? String(entry.count) : `${entry.count}, needs attention`,
-});
+const optionOf = (entry: Entry) => {
+    const least = tightest(lasting(roomOf(entry.machine?.server)));
+    return {
+        value: showOf(entry.scope) ?? ``,
+        label: entry.label,
+        description: [
+            entry.machine === undefined ? String(entry.count) : (placeWords(entry.machine) ?? `${entry.count} ${entry.count === 1 ? `stack` : `stacks`}`),
+            ...(least === undefined ? [] : [`${percentLeft(least)} free`]),
+            ...(entry.tone === undefined || entry.key === `needs` || entry.machine?.reachable === false ? [] : [`needs attention`]),
+        ].join(`, `),
+    };
+};
 const options = computed<PickerOptions<string>>(() => [
     { options: whole.value.map(optionOf) },
     { label: `Computers`, options: computers.value.map(optionOf) },
@@ -130,7 +141,36 @@ const options = computed<PickerOptions<string>>(() => [
 
         <template #row="{ item: line }">
             <Row
-                v-if="line.entry"
+                v-if="line.entry?.machine"
+                :key="line.key"
+                as="button"
+                density="dense"
+                class="rounded-md"
+                :selected="picked(line.entry)"
+                @click="go(line.entry.scope)"
+            >
+                <template #lead="{ mark }"><StateMark :look="machineMark(line.entry.machine)" :mark="mark" /></template>
+                <!-- The gauge ends the name's own line, so the names under it have the whole width. -->
+                <template #title>
+                    <span class="flex min-w-0 items-center gap-3">
+                        <span class="min-w-0 flex-1 truncate" v-tooltip.overflow="line.entry.label">{{ line.entry.label }}</span>
+                        <RoomGauge :name="line.entry.label" :rooms="roomOf(line.entry.machine.server)" />
+                    </span>
+                </template>
+                <template v-if="!unfolded(line.entry)" #description>
+                    <span v-if="placeWords(line.entry.machine)" class="block truncate text-subtle" v-tooltip.right="line.entry.machine.reason">
+                        {{ placeWords(line.entry.machine) }}
+                    </span>
+                    <span v-else class="block truncate text-subtle" v-tooltip.overflow="line.entry.machine.stacks.map((part) => part.name).join(`, `)">
+                        <template v-for="(part, index) in line.entry.machine.stacks" :key="part.key"
+                            ><span :class="part.tone === undefined ? `` : toneInk(part.tone)">{{ part.name }}</span
+                            >{{ index < line.entry.machine.stacks.length - 1 ? `, ` : `` }}</template
+                        >
+                    </span>
+                </template>
+            </Row>
+            <Row
+                v-else-if="line.entry"
                 :key="line.key"
                 as="button"
                 density="dense"
@@ -140,17 +180,6 @@ const options = computed<PickerOptions<string>>(() => [
                 :selected="picked(line.entry)"
                 @click="go(line.entry.scope)"
             >
-                <!-- A computer unfolds into its stacks, so its mark is the fold; one with nothing on it has none to open. -->
-                <template v-if="line.entry.icon === undefined" #lead="{ mark }">
-                    <span class="flex shrink-0 items-center justify-center" :style="{ width: `${mark}px` }" aria-hidden="true">
-                        <Icon
-                            v-if="line.entry.count > 0"
-                            name="chevron-right"
-                            class="text-2xs text-subtle transition-transform"
-                            :class="places.get(line.key) && unfolded(places.get(line.key)!) ? `rotate-90` : ``"
-                        />
-                    </span>
-                </template>
                 <template #meta>
                     <span class="flex items-center gap-1.5">
                         <span
@@ -175,7 +204,7 @@ const options = computed<PickerOptions<string>>(() => [
                 :selected="line.part.key === openKey"
                 @click="emit(`open`, line.part)"
             >
-                <template #lead="{ mark }"><StackMark :part="line.part" :mark="mark" /></template>
+                <template #lead="{ mark }"><StateMark :look="stackMark(line.part)" :mark="mark" /></template>
             </Row>
         </template>
     </NavRail>

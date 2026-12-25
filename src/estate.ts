@@ -12,7 +12,7 @@ import {
 import { type DeployEnvironmentWire, type DeployOutcomeWire, isLiveOutcome, type ManifestErrorWire } from "./deploysWire";
 import { environmentState, recordTime, shortCommit } from "./environments";
 import { type Incident, incidents } from "./incidents";
-import { usageTone } from "./usage";
+import { roomOf } from "./room";
 
 // THE ESTATE, READ ONCE (2026-12-16). The board used to show one connection at a time behind a picker. It is now every
 // computer at once, a list of stacks each, with an index beside it (2026-12-22: until then a map of plates, whose
@@ -270,12 +270,6 @@ const openIncidents = (alerts: readonly DeployAlert[]): Incident[] => incidents(
 const byResource = (open: readonly Incident[]): Map<string, Incident> =>
     new Map(open.toReversed().flatMap((incident) => (incident.alert.resource === undefined ? [] : [[incident.alert.resource, incident] as const])));
 
-/** How full a computer's disk is, in percent, from its bytes where it reports them and from Komodo's own figure where not. */
-export const diskPercent = (server: DeployServer | undefined): number | undefined =>
-    server?.diskTotalBytes !== undefined && server.diskTotalBytes > 0 && server.diskUsedBytes !== undefined
-        ? (server.diskUsedBytes / server.diskTotalBytes) * 100
-        : server?.diskPercent;
-
 const needOf = (tone: Incident[`tone`]): NeedTone => (tone === `danger` ? `danger` : `warning`);
 
 // A full disk stops every deploy and most databases on a computer, and nobody goes looking for it, so it is a need;
@@ -285,9 +279,9 @@ const machineNeeds = (input: { readonly reachable: boolean; readonly reading: bo
     if (!input.reachable && !input.reading) {
         needs.push({ kind: `unreachable`, tone: `warning`, words: input.reason ?? `Could not read its stacks` });
     }
-    const disk = diskPercent(input.server);
-    if (disk !== undefined && usageTone(disk) === `danger`) {
-        needs.push({ kind: `disk`, tone: `danger`, percent: disk });
+    const disk = roomOf(input.server).find((room) => room.key === `disk`);
+    if (disk?.tone === `danger`) {
+        needs.push({ kind: `disk`, tone: `danger`, percent: 100 - disk.left });
     }
     for (const incident of input.open) {
         // The disk's own alert says what its meter already does.
@@ -488,6 +482,23 @@ export const tallyOf = (estate: Estate): { readonly all: number; readonly needs:
 export const machineTone = (machine: MachinePart): NeedTone | undefined => {
     const tones = [...machine.needs.map((need) => need.tone), ...machine.stacks.map((part) => part.tone)];
     return tones.includes(`danger`) ? `danger` : tones.includes(`warning`) ? `warning` : undefined;
+};
+
+/**
+ * What the index says under a computer's name when there is no running stack to name there: why it cannot be read, that
+ * everything on it is stopped, or that it runs none.
+ */
+export const placeWords = (machine: MachinePart): string | undefined => {
+    if (machine.reading) {
+        return `Reading its stacks`;
+    }
+    if (!machine.reachable) {
+        return /not connected|offline/iu.test(machine.reason ?? ``) ? `Offline` : `Can't be read`;
+    }
+    if (machine.stacks.length > 0) {
+        return undefined;
+    }
+    return machine.resting.length > 0 ? `${machine.resting.length} stopped` : `No stacks`;
 };
 
 /** A computer as a scope lists it: which of its stacks, and which of those stay folded. */

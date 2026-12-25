@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
+import { machineMark } from "./board/marks";
 import { type DeployOverviewResponse, DeployOverviewResponseSchema } from "./contract";
 import { DeployEnvironmentWireSchema } from "./deploysWire";
-import { ALL, type BoardRead, type Estate, estateOf, machineTone, matches, scopeOf, serviceState, showOf, statusWords, tabOf, tallyOf, viewOf } from "./estate";
+import { ALL, type BoardRead, type Estate, estateOf, machineTone, matches, placeWords, scopeOf, serviceState, showOf, statusWords, tabOf, tallyOf, viewOf } from "./estate";
 
 // The estate's arithmetic: every computer at once, a managed environment in place of the raw stack it manages,
 // and a stopped sibling beside running ones reading as trouble, never as "running".
@@ -317,4 +318,37 @@ test("a scope reads back from the URL as it was written", () => {
         expect(scopeOf(showOf(scope))).toEqual(scope);
     }
     expect(showOf(ALL)).toBeUndefined();
+});
+
+test("a computer with no running stack to name says why in a word or two, and one with stacks leaves it to their names", () => {
+    const estate = estateOf({
+        reads: [
+            read(`device:up`, { resources: [stack(`one`, `running`, [{ name: `a`, state: `up` }]), stack(`old`, `stopped`, [{ name: `o`, state: `stopped` }])] }),
+            read(`device:parked`, { resources: [stack(`mig`, `stopped`, [{ name: `m`, state: `stopped` }]), stack(`tools`, `stopped`, [{ name: `t`, state: `stopped` }])] }),
+            read(`device:bare`, {}),
+            read(`device:asleep`, { reachable: false, unreachableReason: `"asleep" is not connected right now: the device is asleep, offline, or its agent isn't running.` }),
+            read(`device:shut`, { reachable: false, unreachableReason: `"Run commands" is off for shut` }),
+            { connection: `device:slow`, board: undefined, failed: undefined },
+        ],
+        environments: [],
+        manifestErrors: [],
+        inProject: all,
+    });
+    expect(Object.fromEntries(estate.machines.map((machine) => [machine.name, placeWords(machine)]))).toEqual({
+        up: undefined,
+        parked: `2 stopped`,
+        bare: `No stacks`,
+        asleep: `Offline`,
+        shut: `Can't be read`,
+        slow: `Reading its stacks`,
+    });
+    // A computer that does not answer is a point in the index; a glyph is kept for something broken on one that does.
+    expect(Object.fromEntries(estate.machines.map((machine) => [machine.name, machineMark(machine).kind]))).toEqual({
+        up: `up`,
+        parked: `off`,
+        bare: `off`,
+        asleep: `away`,
+        shut: `away`,
+        slow: `unknown`,
+    });
 });

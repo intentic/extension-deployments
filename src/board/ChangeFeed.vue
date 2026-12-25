@@ -72,7 +72,7 @@ const days = computed<Day[]>(() => {
 
 <template>
     <section class="flex min-w-0 flex-col gap-3" aria-label="What changed">
-        <header class="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <header class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
             <h2 class="text-sm font-medium text-content">What changed</h2>
             <SegmentedControl v-model="window" :options="windows" size="xs" aria-label="How far back" />
         </header>

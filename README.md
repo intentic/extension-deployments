@@ -121,13 +121,15 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   somebody (a computer that cannot be read and a disk past 90% count too), what the index counts, what a scope or a
   search shows, and what the URL names. [src/changes.ts](src/changes.ts) is the list of changes: newest first, a run of
   the same thing on one stack told once, who did it, and where the reader last looked.
-  [src/usage.ts](src/usage.ts) says when a figure is worth noticing.
+  [src/room.ts](src/room.ts) is the room a computer has left: memory, disk and a Komodo's CPU as what is free, when that
+  is worth noticing, and which one stands for the computer.
   [src/useEstate.ts](src/useEstate.ts) reads every board at once and the stack inspector's five reads.
 - [src/board/](src/board/): what the view is drawn with. [EstateRail](src/board/EstateRail.vue) is the index beside the
-  page, a picker on a phone. A [MachineGroup](src/board/MachineGroup.vue) per computer heads its rows with the
-  [room it has left](src/board/RoomMeter.vue), and a [StackRow](src/board/StackRow.vue) per stack names its services, what
-  it runs and since when, with what is wrong under it ([StackMark](src/board/StackMark.vue) is its state,
-  [serviceLook.ts](src/board/serviceLook.ts) a service's). [ChangeFeed](src/board/ChangeFeed.vue) is what changed;
+  page, a picker on a phone; a computer in it wears a [gauge](src/board/RoomGauge.vue) of its room. A
+  [MachineGroup](src/board/MachineGroup.vue) per computer heads its rows with that room [in a line](src/board/RoomLine.vue),
+  or, on the computer's own page, [as figures](src/board/MachineHead.vue). A [StackRow](src/board/StackRow.vue) per stack
+  says under its name what is wrong and what it runs, and at its end since when. [marks.ts](src/board/marks.ts) says
+  which state a stack or a computer wears, [serviceLook.ts](src/board/serviceLook.ts) a service's. [ChangeFeed](src/board/ChangeFeed.vue) is what changed;
   [Pipelines](src/board/Pipelines.vue) is one repository's stacks in promotion order, with Promote on the arrow.
 - [src/inspector/](src/inspector/): one stack, opened. [StackInspector](src/inspector/StackInspector.vue) holds its
   step, its facts and its [services](src/inspector/ServicesTable.vue) with live figures and a shell each, over four
@@ -242,8 +244,13 @@ segment per service, over a tape of dots. Most of its ink was unnamed green mean
 times and its reason nowhere, a nearly full disk sat at a card's foot, and opening a stack folded the map into a second,
 different rail. Now the index stays where it is, whatever is open. It narrows the page and never gates it: the page opens on
 every computer, one with a broken stack first, and does not reopen where it was left, since a page asked "is anything broken?"
-would then answer for one computer. A computer in the index carries a point when it or a stack on it needs somebody; its
-count is its stacks. Only the disk turns red: memory and CPU run high on a computer that is simply working.
+would then answer for one computer. Only the disk turns red: memory and CPU run high on a computer that is simply working.
+
+**A computer in the index says all of itself (2026-12-25).** Its state, its stacks by name (the ones in trouble first, in
+their ink) and its room, drawn as the model picker draws an account's allowance: memory over disk, each bar as long as what
+is left, and the share left of the tighter one (a full disk before anything). Until then it was a chevron, a count and a
+tree to unfold. Its stacks become rows there only while one of them is open. Room is said as what is free everywhere, by
+the bar and by the figure: a bar of what was used beside a figure of what was free had to be worked out.
 
 **The view's addresses.** `?show=` narrows the page to `needs`, `stopped`, one computer (its connection, or
 `<komodo>#<server>`) or one repository's pipeline (`repo:<repo>`); without it, or naming something gone, the page shows

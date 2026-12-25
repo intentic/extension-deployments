@@ -1,17 +1,17 @@
-<!-- ONE STACK AS A ROW: its name, its services by name (what a stack is reads off "web, api, postgres" before anything
-     else does, and the one that is down is the one in red), what it runs, and since when, each in a column of its own
-     down the whole page. What is wrong is under it in full, with the reason it was given: said once, here. One press
-     opens it. The columns give way as the pane narrows: services first, then what it runs. Together they stay under the
-     33rem a 48rem row leaves beside its name (<Row> keeps 11rem for it), or the whole cluster drops to a second line. -->
+<!-- ONE STACK AS A ROW: its name and, under it, what is wrong with it and what it runs (what a stack is reads off "web, api,
+     postgres" before anything else does), then which commit and since when at the row's end. The eye stays in one place:
+     until 2026-12-25 the services and the image stood in columns of their own across the page, cut short where there was
+     room and gone where there was not, each service behind a second green dot. What is wrong leads, in full, with the
+     reason it was given: said once, here. One press opens the stack. -->
 <script setup lang="ts">
 import { formatElapsed, formatTimestamp, Icon, Row, timeAgo, toneInk } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { DeployService } from "../contract";
 import { shortCommit } from "../environments";
-import { inTrouble, type Problem, serviceState, type StackPart, statusWords } from "../estate";
+import { inTrouble, type Problem, type StackPart } from "../estate";
 import { imageLabel } from "../stateVisual";
-import { SERVICE_LOOK } from "./serviceLook";
-import StackMark from "./StackMark.vue";
+import { stackMark } from "./marks";
+import StateMark from "./StateMark.vue";
 
 const { part, agent } = defineProps<{
     part: StackPart;
@@ -20,16 +20,15 @@ const { part, agent } = defineProps<{
 }>();
 const emit = defineEmits<{ press: [] }>();
 
-// As many as fit the column by name, the ones in trouble first; the rest as a count, named on hover.
-const NAMED = 4;
+// Its services, the ones in trouble first: the row cuts a long list short, and those are the ones to read.
 const services = computed<DeployService[]>(() => part.services.toSorted((a, b) => Number(inTrouble(b, part.state)) - Number(inTrouble(a, part.state))));
-const named = computed(() => (services.value.length <= NAMED + 1 ? services.value : services.value.slice(0, NAMED)));
-const others = computed(() => services.value.slice(named.value.length));
-const lookOf = (service: DeployService) => SERVICE_LOOK[serviceState(service, part.state)];
-const tip = (service: DeployService): string => `${service.name}: ${statusWords(service.status) ?? lookOf(service).word}`;
-
-// What it runs: the commit Intentic deployed, else the one image of a stack that has one.
-const image = computed(() => (part.services.length === 1 ? part.services[0]?.image : part.resource?.image));
+// One service is what it runs, by its image; named too where neither the image nor the stack says it already ("wp-valkey").
+const only = computed(() => (services.value.length === 1 ? services.value[0] : undefined));
+const image = computed(() => {
+    const full = only.value?.image ?? part.resource?.image;
+    return full === undefined || full === `` ? undefined : imageLabel(full);
+});
+const named = computed(() => (only.value !== undefined && (only.value.name === part.name || image.value?.startsWith(only.value.name) === true) ? [] : services.value));
 const updateAvailable = computed(() => part.resource?.updateAvailable === true);
 
 // An age in its largest unit ("8h", "19d"): rows are compared, and "1d 21h" beside "8h 34m" has to be worked out.
@@ -61,8 +60,8 @@ const wordsOf = (problem: Problem): string => (problem.at === undefined ? proble
 </script>
 
 <template>
-    <Row as="button" indent :class="part.resting ? `opacity-70` : ``" @click="emit(`press`)">
-        <template #lead="{ mark }"><StackMark :part="part" :mark="mark" /></template>
+    <Row as="button" :class="part.resting ? `opacity-70` : ``" @click="emit(`press`)">
+        <template #lead="{ mark }"><StateMark :look="stackMark(part)" :mark="mark" /></template>
         <template #title>
             <span class="flex min-w-0 items-baseline gap-2">
                 <span class="min-w-0 truncate text-content" v-tooltip.overflow="part.name">{{ part.name }}</span>
@@ -70,30 +69,27 @@ const wordsOf = (problem: Problem): string => (problem.at === undefined ? proble
                 <span v-if="updateAvailable" class="shrink-0 text-2xs font-normal" :class="toneInk(`info`)">newer image</span>
             </span>
         </template>
-        <template #meta>
-            <span class="flex items-baseline gap-4">
-                <span class="hidden w-72 items-baseline gap-x-3 overflow-hidden @3xl:flex">
-                    <span v-for="service in named" :key="service.name" class="inline-flex min-w-0 items-center gap-1.5" v-tooltip.top="tip(service)">
-                        <span class="size-1.5 shrink-0 rounded-full" :class="lookOf(service).dot" aria-hidden="true" />
-                        <span class="truncate" :class="inTrouble(service, part.state) ? toneInk(`danger`) : `text-muted`">{{ service.name }}</span>
-                    </span>
-                    <span v-if="others.length > 0" class="shrink-0" v-tooltip.top="others.map(tip).join(`\n`)">+{{ others.length }}</span>
+        <template v-if="part.problems.length > 0 || named.length > 0 || image" #description>
+            <span class="flex min-w-0 flex-col gap-0.5">
+                <span v-for="problem in part.problems" :key="problem.words" class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                    <span :class="toneInk(part.tone ?? `warning`)">{{ wordsOf(problem) }}</span>
+                    <span v-if="problem.cause" class="min-w-0 truncate" v-tooltip.overflow="problem.cause">{{ problem.cause }}</span>
                 </span>
-                <span class="hidden w-20 truncate @md:block" v-tooltip.top="part.commit ?? image">
-                    <span v-if="part.commit" class="font-mono">{{ shortCommit(part.commit) }}</span>
-                    <template v-else-if="image">{{ imageLabel(image) }}</template>
-                </span>
-                <span class="shrink-0 text-right whitespace-nowrap @md:w-32" v-tooltip.top="sinceTip">
-                    <template v-if="deployedAgo"><span class="hidden @md:inline">deployed </span>{{ deployedAgo }}</template>
-                    <template v-else>{{ since }}</template>
+                <span v-if="named.length > 0 || image" class="block truncate" v-tooltip.overflow="[...named.map((service) => service.name), ...(image ? [image] : [])].join(`, `)">
+                    <template v-for="(service, index) in named" :key="service.name"
+                        ><span :class="inTrouble(service, part.state) ? toneInk(`danger`) : ``">{{ service.name }}</span
+                        >{{ index < named.length - 1 ? `, ` : `` }}</template
+                    >
+                    <span v-if="image" class="text-subtle" :class="named.length > 0 ? `ml-2` : ``">{{ image }}</span>
                 </span>
             </span>
         </template>
-        <template v-if="part.problems.length > 0" #below>
-            <span class="flex min-w-0 flex-col gap-0.5 text-2xs">
-                <span v-for="problem in part.problems" :key="problem.words" class="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                    <span :class="toneInk(part.tone ?? `warning`)">{{ wordsOf(problem) }}</span>
-                    <span v-if="problem.cause" class="min-w-0 truncate text-muted" v-tooltip.overflow="problem.cause">{{ problem.cause }}</span>
+        <template #meta>
+            <span class="flex items-baseline gap-4">
+                <span v-if="part.commit" class="hidden font-mono @md:block" v-tooltip.top="part.commit">{{ shortCommit(part.commit) }}</span>
+                <span class="text-right whitespace-nowrap text-muted @md:w-32" v-tooltip.top="sinceTip">
+                    <template v-if="deployedAgo"><span class="hidden @md:inline">deployed </span>{{ deployedAgo }}</template>
+                    <template v-else>{{ since }}</template>
                 </span>
             </span>
         </template>
