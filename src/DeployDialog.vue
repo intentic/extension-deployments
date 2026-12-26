@@ -3,9 +3,11 @@
      is (the computer and repository are known) or from the estate's Deploy (both are picked here). -->
 <script setup lang="ts">
 import { errorMessage } from "@intentic/base/errors";
-import { Button, Modal, Notice, noticeOf, Picker, type PickerOption, toneInk, ui } from "@intentic/extension-ui";
+import { AgentRunButton, Button, Modal, Notice, noticeOf, Picker, type PickerOption, toneInk, ui, useAgentRunPick } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
-import { type DeployRepoLink, stackNameFor, StackNameSchema } from "./contract";
+import { type AgentPress, type DeployRepoLink, FIX_JOB, stackNameFor, StackNameSchema } from "./contract";
+import { host } from "./host";
+import { pressOf } from "./launchAgent";
 
 /** A computer a repository can be deployed to, with where its stacks land and the repositories it can take. */
 export interface DeployTarget {
@@ -22,9 +24,10 @@ const { targets, device, repo, run, environment } = defineProps<{
     // Resolves once the deploy has started; throws with the refusal otherwise.
     run: (input: { device: string; repo: string; stack: string }) => Promise<unknown>;
     // Starts the agent turn that fills the stack's .env from stored secrets.
-    environment: (input: { device: string; repo: string; stack: string }) => Promise<unknown>;
+    environment: (input: { device: string; repo: string; stack: string; press: AgentPress }) => Promise<unknown>;
 }>();
 const open = defineModel<boolean>({ required: true });
+const picker = useAgentRunPick(() => host().models, FIX_JOB);
 
 const pickedDevice = ref<string | undefined>(undefined);
 const pickedRepo = ref<string | undefined>(undefined);
@@ -84,7 +87,7 @@ const setUpEnvironment = async (): Promise<void> => {
     }
     failure.value = undefined;
     try {
-        await environment(chosen);
+        await environment({ ...chosen, press: pressOf(picker) });
         open.value = false;
     } catch (cause) {
         failure.value = errorMessage(cause);
@@ -126,7 +129,7 @@ const setUpEnvironment = async (): Promise<void> => {
 
         <template #footer>
             <Button tier="quiet" label="Cancel" @click="open = false" />
-            <Button tier="boring" label="Set up its .env with the agent" :disabled="!valid" @click="setUpEnvironment" />
+            <AgentRunButton tier="boring" label="Set up its .env with the agent" :picker="picker" :disabled="!valid" @run="setUpEnvironment" />
             <!-- A promise-returning handler locks the button and shows its wait. -->
             <Button tier="accent" label="Deploy" :disabled="!valid" @click="start" />
         </template>

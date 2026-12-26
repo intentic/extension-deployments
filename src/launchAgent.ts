@@ -50,6 +50,6 @@ export const pressOf = (picker: AgentRunPicker): AgentPress => {
 export const startFix = (connection: string, { resource, press, lines }: { resource: DeployResource; press: AgentPress; lines?: string | undefined }): Promise<void> =>
     launch(fixCard(connection, resource), connection, `fix`, { ...press, kind: resource.kind, id: resource.id, lines: lines?.slice(0, 20_000) });
 
-/** Device boards: an agent that fills a stack's `.env` from the stored secrets. */
-export const startEnvironment = (connection: string, { stack, repo }: { stack: string; repo?: string | undefined }): Promise<void> =>
-    launch(environmentCard(connection, stack), connection, `environment`, { stack, repo });
+/** Device boards: an agent that fills a stack's `.env` from the stored secrets, on the model the button said. */
+export const startEnvironment = (connection: string, { stack, repo, press }: { stack: string; repo?: string | undefined; press: AgentPress }): Promise<void> =>
+    launch(environmentCard(connection, stack), connection, `environment`, { ...press, stack, repo });

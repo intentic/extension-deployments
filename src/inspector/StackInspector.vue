@@ -46,7 +46,7 @@ import ServicesTable from "./ServicesTable.vue";
 export interface InspectorPresses {
     readonly act: (resource: DeployResource, action: DeployAction) => void;
     readonly fix: (resource: DeployResource, press: AgentPress, lines?: string) => void;
-    readonly environment: (stack: string) => void;
+    readonly environment: (stack: string, press: AgentPress) => void;
     readonly deploy: (environment: DeployEnvironmentWire) => void;
     readonly rollback: (environment: DeployEnvironmentWire, to: string | undefined) => void;
     readonly promote: (environment: DeployEnvironmentWire, to: string) => void;
@@ -156,7 +156,9 @@ const actions = computed<ActionItem[]>(() => {
         items.push({ id: `revoke`, label: `Revoke its secrets`, icon: `key`, run: () => (pending.value = { kind: `revoke` }) });
     }
     if (device.value && env === undefined && part.resource !== undefined) {
-        items.push({ id: `env`, label: `Set up its .env with the agent`, icon: `key`, run: () => presses.environment(part.name) });
+        // A menu row holds no caret, so it runs on what the button beside the menu says, and its caret points both.
+        const { label } = picker.model.value;
+        items.push({ id: `env`, label: `Set up its .env with the agent`, note: label, icon: `key`, run: () => presses.environment(part.name, { ...pressOf(picker), mode: undefined }) });
     }
     if (part.resource !== undefined && env === undefined && part.state !== `stopped`) {
         items.push({ id: `stop`, label: `Stop`, icon: `stop`, danger: true, run: () => (pending.value = { kind: `stop` }) });

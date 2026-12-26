@@ -311,7 +311,7 @@ const pressesFor = (part: StackPart): InspectorPresses => ({
             work: () => actOn(part.connection, resource, action),
         }),
     fix: (resource: DeployResource, asked: AgentPress, lines?: string) => void startFix(part.connection, { resource, press: asked, lines }),
-    environment: (stack: string) => void startEnvironment(part.connection, { stack }),
+    environment: (stack: string, press: AgentPress) => void startEnvironment(part.connection, { stack, press }),
     deploy: (environment: DeployEnvironmentWire) =>
         pressOn(part, {
             what: `Queueing a deploy of ${part.name}`,
@@ -401,8 +401,8 @@ const runDeploy = async (input: { device: string; repo: string; stack: string })
     await deployRepo(connection, { repo: input.repo, stack: input.stack });
     await boards.refresh(connection);
 };
-const setUpEnvironment = (input: { device: string; repo: string; stack: string }): Promise<void> =>
-    startEnvironment(deviceConnection(input.device), { stack: input.stack, repo: input.repo });
+const setUpEnvironment = ({ device, repo, stack, press }: { device: string; repo: string; stack: string; press: AgentPress }): Promise<void> =>
+    startEnvironment(deviceConnection(device), { stack, repo, press });
 
 // ---- Komodo -------------------------------------------------------------------------------------------------------
 
