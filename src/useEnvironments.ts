@@ -1,3 +1,4 @@
+import type { HostQuery } from "@intentic/extension-api";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed } from "vue";
 import { type EnvironmentHistoryResponse, EnvironmentHistoryResponseSchema, type EnvironmentsOverview, EnvironmentsOverviewSchema } from "./contract";
@@ -40,6 +41,12 @@ export const grantOf = (environment: DeployEnvironmentWire): StackGrantSetWire |
         ? undefined
         : { repo: environment.repo, stack: environment.stack, device: grantDeviceOf(environment.deviceId), secrets: [...environment.ungranted] };
 
+// Every managed environment, under the one key the view and the Inbox's rows read it by.
+export const environmentsQuery = (): HostQuery<EnvironmentsOverview> => ({
+    queryKey: host().sandbox.key(`deploy-environments`),
+    queryFn: async (): Promise<EnvironmentsOverview> => EnvironmentsOverviewSchema.parse(await host().backend.json(`environments`)),
+});
+
 export function useEnvironments(enabled: () => boolean) {
     const api = host();
     const queryClient = useQueryClient();
@@ -47,7 +54,7 @@ export function useEnvironments(enabled: () => boolean) {
 
     const { query, loaded } = api.sandbox.query({
         queryKey,
-        queryFn: async (): Promise<EnvironmentsOverview> => EnvironmentsOverviewSchema.parse(await api.backend.json(`environments`)),
+        queryFn: environmentsQuery().queryFn,
         enabled,
         refetchInterval: (entry) => (entry.state.data?.environments.some((environment) => environment.active !== undefined) === true ? ACTIVE_POLL_MS : POLL_MS),
     });

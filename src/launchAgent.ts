@@ -47,7 +47,7 @@ export const pressOf = (picker: AgentRunPicker): AgentPress => {
 };
 
 /** Puts an agent on a resource, seeded with its state and log; `lines` the reader picked are asked about first. */
-export const startFix = (connection: string, { resource, press, lines }: { resource: DeployResource; press: AgentPress; lines?: string | undefined }): Promise<void> =>
+export const startFix = (connection: string, { resource, press, lines }: { resource: Pick<DeployResource, `kind` | `id` | `name`>; press: AgentPress; lines?: string | undefined }): Promise<void> =>
     launch(fixCard(connection, resource), connection, `fix`, { ...press, kind: resource.kind, id: resource.id, lines: lines?.slice(0, 20_000) });
 
 /** Device boards: an agent that fills a stack's `.env` from the stored secrets, on the model the button said. */

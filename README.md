@@ -21,6 +21,7 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   (`SandboxMark`) finds the name and logo in the reader's account, and draws an initial or a plain glyph where there is none.
 - Join a running thing back to the repository it was built from.
 - Notice incidents, keep their opening and recovery times and carry them to the rail as a badge.
+- List a managed stack that is down, or whose last deploy went wrong, in the Inbox (host 2.103.0 on), with the board's own Fix.
 - Act on what is running: deploy, restart, start, stop, pull-and-deploy, and start an agent to fix a broken one. That
   agent runs as the **Deployment fixes** job the manifest declares (`contributes.modelRoles`, `deployment-fix`,
   suggested High), which the owner puts on a rung of the model ladder in Sandbox ▸ Agent ▸ Jobs; the sandbox's own table held it

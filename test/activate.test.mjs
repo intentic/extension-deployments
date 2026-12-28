@@ -83,3 +83,30 @@ test(`activate registers exactly what the manifest declares`, async () => {
         subscription.dispose();
     }
 });
+
+test(`hands a failed deploy to an Inbox that takes it, keeping its own tile, and to no older one`, async () => {
+    const at = new Date().toISOString();
+    const latest = { id: `dep-1`, repo: `infra`, stack: `web`, device: `z440`, outcome: `failed`, queuedAt: at, endedAt: at, error: `pull access denied` };
+    const environment = { repo: `infra`, stack: `web`, device: `z440`, deviceId: `z440`, state: `running`, latest };
+    const registered = async (apiVersion) => {
+        const { api } = hostStub();
+        const sources = [];
+        const sandbox = new Proxy(api.sandbox, { get: (target, key) => (key === `fetch` ? async () => ({ environments: [environment] }) : target[key]) });
+        const context = { extensionId: `intentic.deployments`, subscriptions: [] };
+        await activate({ ...api, sandbox, apiVersion, inbox: { register: (source) => (sources.push(source), disposable()) } }, context);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const rows = sources.map((source) => ({ view: source.view, ownTile: source.ownTile, findings: source.findings() }));
+        for (const each of context.subscriptions) {
+            each.dispose();
+        }
+        return rows;
+    };
+    assert.deepEqual(await registered(`2.102.0`), []);
+    const [source] = await registered(`2.103.0`);
+    assert.ok(declaredViews.has(source.view));
+    assert.equal(source.ownTile, true);
+    assert.deepEqual(
+        source.findings.map(({ facet, title, where, owes, move, severity }) => ({ facet, title, where, owes, move, severity })),
+        [{ facet: `operations`, title: `web deploy failed`, where: `z440`, owes: `pull access denied`, move: `you`, severity: `danger` }],
+    );
+});

@@ -40,6 +40,9 @@ const {
 
 export { startDeployAttention };
 
+/** Each connection's last known board, as the badge read it. Reactive. */
+export const deployBoards = (): ReadonlyMap<string, DeployOverviewResponse> => boards.value;
+
 // Called from detect(), the host's per-facts-poll callback; the only place that knows which Komodo capabilities are
 // connected.
 export const watchConnections = (capabilities: readonly string[]): void => {

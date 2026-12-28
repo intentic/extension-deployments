@@ -2,6 +2,7 @@ import type { ExtensionContext, IntenticApi } from "@intentic/extension-api";
 import { bindHost } from "./host";
 import { deploymentsBadge, startDeployAttention, watchConnections } from "./attention";
 import { deviceConnection } from "./contract";
+import { deploymentsSource, startEnvironmentsPoll, takesOperations } from "./inboxSource";
 
 // Binds the host, starts the badge poll, then registers the Deployments rail view. Capability-driven, not repo-driven
 // (mirrors ext-pipelines): an owner who only connects Komodo, or only pairs a server, still gets a tile.
@@ -34,4 +35,7 @@ export const activate = (api: IntenticApi, context: ExtensionContext): void => {
             view: async () => (await import(`./DeploymentsView.vue`)).default,
         }),
     );
+    if (api.inbox !== undefined && takesOperations(api.apiVersion)) {
+        context.subscriptions.push(startEnvironmentsPoll(), api.inbox.register(deploymentsSource()));
+    }
 };
