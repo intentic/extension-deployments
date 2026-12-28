@@ -204,7 +204,7 @@ const options = computed<PickerOptions<string>>(() => [
                 :selected="line.part.key === openKey"
                 @click="emit(`open`, line.part)"
             >
-                <template #lead="{ mark }"><StateMark :look="stackMark(line.part)" :mark="mark" /></template>
+                <template #lead="{ mark }"><StateMark :look="stackMark(line.part)" :mark="mark" :owner="line.part.owner" /></template>
             </Row>
         </template>
     </NavRail>

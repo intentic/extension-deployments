@@ -11592,6 +11592,7 @@ var DeployEnvironmentWireSchema = looseObject({
 	state: StackHealthWireSchema,
 	stateSince: string().optional(),
 	ownedElsewhere: boolean().default(false),
+	ownedBy: string().optional(),
 	problems: array(string()).default([])
 });
 var ManifestErrorWireSchema = looseObject({
@@ -11780,6 +11781,7 @@ var DeployResourceSchema = object({
 	services: array(DeployServiceSchema),
 	managed: boolean().optional(),
 	ownedElsewhere: boolean().optional(),
+	ownedBy: string().optional(),
 	since: number$1().optional(),
 	url: string()
 });
@@ -18061,6 +18063,7 @@ var deviceResources = (device, stacks) => stacks.filter((stack) => !stack.sandbo
 		...describeStack(stack),
 		managed: stack.managed,
 		ownedElsewhere: stack.owner?.you === false,
+		...stack.owner?.you === false && stack.owner.sandbox !== void 0 ? { ownedBy: stack.owner.sandbox } : {},
 		server: device,
 		...image === void 0 ? {} : { image },
 		...stack.workingDir === void 0 ? {} : { folder: stack.workingDir },
@@ -19752,17 +19755,14 @@ var createDeploysEngine = (deps) => {
 			book.listeners.add(listener);
 			return () => void book.listeners.delete(listener);
 		},
-		setStackState: (repo, stack, state, since, ownedElsewhere = false) => {
+		setStackState: (repo, stack, state, since, ownedBy) => {
 			states.set(stackKey(repo, stack), {
 				state,
 				...since === void 0 ? {} : { since },
-				ownedElsewhere
+				...ownedBy === void 0 ? {} : { ownedBy }
 			});
 		},
-		stackState: (repo, stack) => states.get(stackKey(repo, stack)) ?? {
-			state: "unknown",
-			ownedElsewhere: false
-		},
+		stackState: (repo, stack) => states.get(stackKey(repo, stack)) ?? { state: "unknown" },
 		setSecretsChanged: (repo, stack, names) => {
 			if (names.length === 0) changedSecrets.delete(stackKey(repo, stack));
 			else changedSecrets.set(stackKey(repo, stack), [...names].sort());
@@ -19806,7 +19806,8 @@ var environmentOf = (deps, declared, records, grants, rows, sandboxProblem) => {
 		...own[0] === void 0 ? {} : { latest: own[0] },
 		state: state.state,
 		...state.since === void 0 ? {} : { stateSince: state.since },
-		ownedElsewhere: state.ownedElsewhere,
+		ownedElsewhere: state.ownedBy !== void 0,
+		...state.ownedBy === void 0 ? {} : { ownedBy: state.ownedBy },
 		problems: [
 			...sandboxProblem === void 0 ? [] : [sandboxProblem],
 			...deviceProblems(spec.device, resolved),
@@ -20192,7 +20193,7 @@ var stepped = (held, read, records, at) => {
 		reads: deploying ? 0 : same ? held.reads + 1 : 1,
 		told: held?.told ?? "ok"
 	};
-	if (deploying || read.ownedElsewhere || entry.reads < READS_TO_TELL) return { entry };
+	if (deploying || read.ownedBy !== void 0 || entry.reads < READS_TO_TELL) return { entry };
 	const base = {
 		repo,
 		stack: spec.name,
@@ -20316,7 +20317,7 @@ var createMonitor = (deps) => {
 				reads.push({
 					declared,
 					state: list === void 0 ? "unreachable" : stackHealthOf(found),
-					ownedElsewhere: owner !== void 0 && !owner.you
+					ownedBy: owner?.you === false ? owner.sandbox : void 0
 				});
 			}
 		}
@@ -20338,7 +20339,7 @@ var createMonitor = (deps) => {
 				stacks: [...entries]
 			};
 		});
-		for (const [index, entry] of entries.entries()) deps.engine.setStackState(entry.repo, entry.stack, entry.state, entry.since, reads[index]?.ownedElsewhere);
+		for (const [index, entry] of entries.entries()) deps.engine.setStackState(entry.repo, entry.stack, entry.state, entry.since, reads[index]?.ownedBy);
 		for (const event of events) await tell(stackStateMessageOf(event, new Date(deps.now())));
 	};
 	const readHosts = async (stacks, rows) => {
@@ -20394,7 +20395,7 @@ var createRegistryChecks = (deps) => {
 		const current = own.find((record) => record.outcome === "succeeded");
 		const resolved = resolveDevice(spec.device, rows);
 		const busy = own.some((record) => record.outcome === "queued" || record.outcome === "running");
-		if (current === void 0 || resolved === void 0 || busy || !deviceOnline(resolved) || deps.engine.stackState(watched.repo, spec.name).ownedElsewhere) return;
+		if (current === void 0 || resolved === void 0 || busy || !deviceOnline(resolved) || deps.engine.stackState(watched.repo, spec.name).ownedBy !== void 0) return;
 		return {
 			id: resolved.id,
 			current

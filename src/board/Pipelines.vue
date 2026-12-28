@@ -3,7 +3,7 @@
      images, by hand), with how far behind the stage is and the press that closes the gap: Promote from the stage before,
      or Deploy HEAD. A press that is held says why, there. A stage opens its stack. -->
 <script setup lang="ts">
-import { Await, Button, ConfirmDialog, Icon, timeAgo, toneInk } from "@intentic/extension-ui";
+import { Await, Button, ConfirmDialog, Icon, sandboxFaceOf, timeAgo, toneInk } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import type { Pipeline, PipelineStage } from "../contract";
 import type { DeployEnvironmentWire } from "../deploysWire";
@@ -67,7 +67,7 @@ const gapOf = (pipeline: Pipeline, stage: PipelineStage): Gap | undefined => {
     }
     const heldOnTarget =
         target.ownedElsewhere
-            ? `owned by another sandbox`
+            ? `owned by ${sandboxFaceOf(target.ownedBy)?.name ?? `another sandbox`}`
             : target.ungranted.length > 0
               ? `${target.ungranted.length} ${target.ungranted.length === 1 ? `secret` : `secrets`} not granted`
               : undefined;

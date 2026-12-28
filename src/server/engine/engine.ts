@@ -46,7 +46,8 @@ export interface StackRef {
 export interface StackState {
     readonly state: StackHealthState;
     readonly since?: string | undefined;
-    readonly ownedElsewhere: boolean;
+    // The address of the other sandbox that deployed it; absent when this one did, or nobody recorded.
+    readonly ownedBy?: string | undefined;
 }
 
 export interface EngineDeps {
@@ -72,7 +73,7 @@ export interface DeploysEngine {
     readonly rollback: (ref: StackRef & { readonly to?: string | undefined }, detail?: string, by?: DeployBy) => Promise<DeployRecord>;
     readonly promote: (repo: string, from: string, to: string, detail?: string, by?: DeployBy) => Promise<DeployRecord>;
     readonly onDeployRecord: (listener: (record: DeployRecord) => void) => () => void;
-    readonly setStackState: (repo: string, stack: string, state: StackHealthState, since?: string, ownedElsewhere?: boolean) => void;
+    readonly setStackState: (repo: string, stack: string, state: StackHealthState, since?: string, ownedBy?: string) => void;
     readonly stackState: (repo: string, stack: string) => StackState;
     readonly setSecretsChanged: (repo: string, stack: string, names: readonly string[]) => void;
     readonly secretsChanged: (repo: string, stack: string) => readonly string[];
@@ -245,10 +246,10 @@ export const createDeploysEngine = (deps: EngineDeps): DeploysEngine => {
             book.listeners.add(listener);
             return () => void book.listeners.delete(listener);
         },
-        setStackState: (repo, stack, state, since, ownedElsewhere = false) => {
-            states.set(stackKey(repo, stack), { state, ...(since === undefined ? {} : { since }), ownedElsewhere });
+        setStackState: (repo, stack, state, since, ownedBy) => {
+            states.set(stackKey(repo, stack), { state, ...(since === undefined ? {} : { since }), ...(ownedBy === undefined ? {} : { ownedBy }) });
         },
-        stackState: (repo, stack) => states.get(stackKey(repo, stack)) ?? { state: "unknown", ownedElsewhere: false },
+        stackState: (repo, stack) => states.get(stackKey(repo, stack)) ?? { state: "unknown" },
         setSecretsChanged: (repo, stack, names) => {
             if (names.length === 0) {
                 changedSecrets.delete(stackKey(repo, stack));

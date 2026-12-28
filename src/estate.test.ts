@@ -352,3 +352,25 @@ test("a computer with no running stack to name says why in a word or two, and on
         slow: `unknown`,
     });
 });
+
+test("a stack another sandbox deployed carries that sandbox's address, a stack of this one's none", () => {
+    const url = `https://sandbox-a4ba63bf2aa5.sbx.intentic.dev`;
+    const up = [{ name: `web`, state: `up` }];
+    const estate = estateOf({
+        reads: [
+            read(`device:z440`, {
+                resources: [
+                    stack(`mine`, `running`, up, { managed: true, ownedElsewhere: false }),
+                    stack(`theirs`, `running`, up, { managed: true, ownedElsewhere: true, ownedBy: url }),
+                    stack(`unnamed`, `running`, up, { managed: true, ownedElsewhere: true }),
+                ],
+            }),
+        ],
+        // Declared here and deployed from there: the environment's own word, while the computer lists nothing of it.
+        environments: [DeployEnvironmentWireSchema.parse({ repo: `shop`, stack: `shop`, device: `z440`, deviceId: `z440`, state: `running`, ownedElsewhere: true, ownedBy: url })],
+        manifestErrors: [],
+        inProject: all,
+    });
+    const owners = Object.fromEntries(estate.stacks.map((part) => [part.name, part.owner]));
+    expect(owners).toEqual({ mine: undefined, theirs: { url }, unnamed: { url: undefined }, shop: { url } });
+});

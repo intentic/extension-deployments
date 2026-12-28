@@ -20,6 +20,8 @@ import {
     OverflowActions,
     Picker,
     type PickerOption,
+    sandboxFaceOf,
+    SandboxMark,
     SegmentedControl,
     timeAgo,
     toneInk,
@@ -110,7 +112,9 @@ const picker = useAgentRunPick(
     () => attempt.value,
 );
 const ungranted = computed(() => environment.value?.ungranted ?? []);
-const blocked = computed(() => environment.value?.ownedElsewhere === true || part.resource?.ownedElsewhere === true);
+const blocked = computed(() => part.owner !== undefined);
+// The sandbox that deployed it, by the name this reader knows it by.
+const owner = computed(() => sandboxFaceOf(part.owner?.url)?.name);
 const grantable = computed(
     () => ungranted.value.length > 0 && canGrant && !blocked.value && environment.value?.deviceId !== undefined,
 );
@@ -254,7 +258,7 @@ const notices = computed<NoticeModel[]>(() => {
     if (blocked.value) {
         list.push({
             tone: `danger`,
-            title: `Another sandbox deployed ${part.name} on ${machine.name}`,
+            title: `${owner.value ?? `Another sandbox`} deployed ${part.name} on ${machine.name}`,
             detail: `Only that sandbox can drive it there.${env === undefined ? `` : ` Rename the stack in the manifest, or remove it from the other sandbox first.`}`,
         });
     }
@@ -354,7 +358,10 @@ const shownAgents = computed(() =>
         <header class="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
             <!-- A floor under the name, so on a narrow pane the actions wrap below it instead of squeezing it to a letter. -->
             <div class="flex min-w-60 flex-1 flex-col gap-0.5">
-                <h2 class="min-w-0 truncate text-lg font-semibold text-content">{{ part.name }}</h2>
+                <div class="flex min-w-0 items-center gap-2">
+                    <SandboxMark v-if="part.owner" :url="part.owner.url" :size="20" />
+                    <h2 class="min-w-0 truncate text-lg font-semibold text-content">{{ part.name }}</h2>
+                </div>
                 <p class="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted">
                     <span class="inline-flex items-center gap-1" :class="stateInk(part.state)">
                         <Icon :name="look.icon" :spin="look.spin" />

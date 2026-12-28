@@ -119,12 +119,25 @@ describe("deviceResources", () => {
             ], { managed: true, owner: { sandbox: "other", you: false } })],
         });
         const [row] = deviceResources("z440", parsed.stacks);
-        expect(row).toMatchObject({ managed: true, ownedElsewhere: true, since: Date.parse(startedAt) });
+        expect(row).toMatchObject({ managed: true, ownedElsewhere: true, ownedBy: "other", since: Date.parse(startedAt) });
         expect(row?.services[0]).toMatchObject({ since: Date.parse(startedAt), ports, restart: "always", health: "healthy" });
         expect(row?.services[2]).toMatchObject({ since: Date.parse(finishedAt), state: "done", exitCode: 0 });
         expect(row?.services[3]).not.toHaveProperty("since");
         expect(row?.services[4]).not.toHaveProperty("health");
         expect(row?.services[4]).not.toHaveProperty("since");
+    });
+
+    test("names the sandbox a stack came from only where that is another one", () => {
+        const url = "https://sandbox-a4ba63bf2aa5.sbx.intentic.dev";
+        const from = (owner: DeviceStack["owner"]) => {
+            const parsed = DeviceStacksSchema.parse({ root: "/srv", stacks: [stack("web", [service("api", "running", "Up")], { managed: true, owner })] });
+            return deviceResources("z440", parsed.stacks)[0];
+        };
+        expect(from({ sandbox: url, you: false })).toMatchObject({ ownedElsewhere: true, ownedBy: url });
+        expect(from({ sandbox: url, you: true })).not.toHaveProperty("ownedBy");
+        // An agent that says whose it is not, without saying whose it is.
+        expect(from({ you: false })).toMatchObject({ ownedElsewhere: true });
+        expect(from({ you: false })).not.toHaveProperty("ownedBy");
     });
 
     test("says the folder a stack runs from, and nothing when compose recorded none", () => {

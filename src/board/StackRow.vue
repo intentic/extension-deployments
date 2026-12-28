@@ -61,7 +61,7 @@ const wordsOf = (problem: Problem): string => (problem.at === undefined ? proble
 
 <template>
     <Row as="button" :class="part.resting ? `opacity-70` : ``" @click="emit(`press`)">
-        <template #lead="{ mark }"><StateMark :look="stackMark(part)" :mark="mark" /></template>
+        <template #lead="{ mark }"><StateMark :look="stackMark(part)" :mark="mark" :owner="part.owner" /></template>
         <template #title>
             <span class="flex min-w-0 items-baseline gap-2">
                 <span class="min-w-0 truncate text-content" v-tooltip.overflow="part.name">{{ part.name }}</span>

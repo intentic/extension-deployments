@@ -62,6 +62,8 @@ export interface StackPart {
     readonly incident: boolean;
     /** Down with nothing wrong: folded into its computer's "stopped" line. */
     readonly resting: boolean;
+    /** Another sandbox deployed it, which alone may drive it: that one's address, where the computer said it. */
+    readonly owner: { readonly url: string | undefined } | undefined;
 }
 
 /** What a computer itself needs, beside what its stacks do. */
@@ -253,6 +255,10 @@ const partOf = (input: {
         deploying: state === `deploying` || (environment?.active !== undefined && isLiveOutcome(environment.active.outcome)),
         incident: incident !== undefined,
         resting: state === `stopped` && problems.length === 0,
+        owner:
+            resource?.ownedElsewhere === true || environment?.ownedElsewhere === true
+                ? { url: resource?.ownedBy ?? environment?.ownedBy }
+                : undefined,
     };
 };
 

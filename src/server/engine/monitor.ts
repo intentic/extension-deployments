@@ -55,7 +55,7 @@ const READS_TO_TELL = 2;
 interface StackRead {
     readonly declared: DeclaredStack;
     readonly state: StackHealthState;
-    readonly ownedElsewhere: boolean;
+    readonly ownedBy: string | undefined;
 }
 
 interface Stepped {
@@ -77,7 +77,7 @@ const stepped = (held: WatchedStack | undefined, read: StackRead, records: reado
         reads: deploying ? 0 : same ? held.reads + 1 : 1,
         told: held?.told ?? "ok",
     };
-    if (deploying || read.ownedElsewhere || entry.reads < READS_TO_TELL) {
+    if (deploying || read.ownedBy !== undefined || entry.reads < READS_TO_TELL) {
         return { entry };
     }
     const base = { repo, stack: spec.name, device: spec.device, state: read.state, since: entry.since };
@@ -184,7 +184,7 @@ export const createMonitor = (deps: MonitorDeps) => {
             for (const declared of here) {
                 const found = list?.stacks.find((stack) => stack.name === declared.spec.name);
                 const owner = found === undefined ? undefined : stackOwner(found);
-                reads.push({ declared, state: list === undefined ? "unreachable" : stackHealthOf(found), ownedElsewhere: owner !== undefined && !owner.you });
+                reads.push({ declared, state: list === undefined ? "unreachable" : stackHealthOf(found), ownedBy: owner?.you === false ? owner.sandbox : undefined });
             }
         }
         if (reads.length === 0) {
@@ -207,7 +207,7 @@ export const createMonitor = (deps: MonitorDeps) => {
             return JSON.stringify(entries) === JSON.stringify(current.stacks) ? current : { ...current, stacks: [...entries] };
         });
         for (const [index, entry] of entries.entries()) {
-            deps.engine.setStackState(entry.repo, entry.stack, entry.state, entry.since, reads[index]?.ownedElsewhere);
+            deps.engine.setStackState(entry.repo, entry.stack, entry.state, entry.since, reads[index]?.ownedBy);
         }
         for (const event of events) {
             await tell(stackStateMessageOf(event, new Date(deps.now())));

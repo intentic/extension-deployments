@@ -70,6 +70,8 @@ export const DeployResourceSchema = z.object({
     managed: z.boolean().optional(),
     // Device boards: deployed from ANOTHER sandbox, which alone may drive it; this board only reads it.
     ownedElsewhere: z.boolean().optional(),
+    // That sandbox's address, as the computer recorded it at the deploy; absent where only "another one" is known.
+    ownedBy: z.string().optional(),
     // Epoch ms the stack's newest running service started: "up 4h" on its row.
     since: z.number().optional(),
     // Deep link into Komodo's own UI for this resource, rather than reimplementing it here.

@@ -85,7 +85,9 @@ export const DeployEnvironmentWireSchema = z.looseObject({
     latest: DeployRecordWireSchema.optional(),
     state: StackHealthWireSchema,
     stateSince: z.string().optional(),
+    // Deployed there from ANOTHER sandbox, and that one's address when the computer said it.
     ownedElsewhere: z.boolean().default(false),
+    ownedBy: z.string().optional(),
     problems: z.array(z.string()).default([]),
 });
 export type DeployEnvironmentWire = z.infer<typeof DeployEnvironmentWireSchema>;

@@ -16,6 +16,9 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   reports them. Read memory and disk usage on a computer, and the service states a Komodo supplies.
 - Inspect one stack on a computer. Read its running services' resource use, the compose files and the names set in
   their `.env`, browse a service's files and see which ones the container changed against its image.
+- Say whose a stack is where another sandbox deployed it, the only one that may drive it: its row wears that sandbox's
+  logo with the stack's own state on the corner. The backend passes on the address the computer recorded; the editor's kit
+  (`SandboxMark`) finds the name and logo in the reader's account, and draws an initial or a plain glyph where there is none.
 - Join a running thing back to the repository it was built from.
 - Notice incidents, keep their opening and recovery times and carry them to the rail as a badge.
 - Act on what is running: deploy, restart, start, stop, pull-and-deploy, and start an agent to fix a broken one. That

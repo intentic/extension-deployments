@@ -126,6 +126,7 @@ export const deviceResources = (device: string, stacks: readonly DeviceStack[]):
                 ...describeStack(stack),
                 managed: stack.managed,
                 ownedElsewhere: stack.owner?.you === false,
+                ...(stack.owner?.you === false && stack.owner.sandbox !== undefined ? { ownedBy: stack.owner.sandbox } : {}),
                 server: device,
                 ...(image === undefined ? {} : { image }),
                 ...(stack.workingDir === undefined ? {} : { folder: stack.workingDir }),

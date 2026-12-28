@@ -233,6 +233,20 @@ describe("the monitor", () => {
         expect(daemon.messages.map((message) => message.type)).toEqual(["stack_unhealthy", "stack_recovered"]);
     });
 
+    test("a stack another sandbox deployed names that sandbox, and is told to nobody here", async () => {
+        await stackRepo(root, "shop", [STACK]);
+        let owner = { sandbox: "https://other.example.dev", you: false };
+        const daemon = fakeDaemon({ stacks: () => [{ ...listed("web", [service("exited")]), owner } as DeviceStack] });
+        const { watch, engine } = watchFixture(root, daemon);
+        await watch.pass();
+        await watch.pass();
+        expect(engine.stackState("shop", "web")).toMatchObject({ state: "stopped", ownedBy: "https://other.example.dev" });
+        expect(daemon.messages).toEqual([]);
+        owner = { sandbox: "https://me.example.dev", you: true };
+        await watch.pass();
+        expect(engine.stackState("shop", "web").ownedBy).toBeUndefined();
+    });
+
     test("a pass reads who the computers are from what the daemon holds, never asking one to report for it", async () => {
         await stackRepo(root, "shop", [STACK]);
         const daemon = fakeDaemon({ stacks: () => [listed("web", [service("running")])] });

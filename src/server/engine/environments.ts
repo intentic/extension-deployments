@@ -52,7 +52,8 @@ const environmentOf = (
         ...(own[0] === undefined ? {} : { latest: own[0] }),
         state: state.state,
         ...(state.since === undefined ? {} : { stateSince: state.since }),
-        ownedElsewhere: state.ownedElsewhere,
+        ownedElsewhere: state.ownedBy !== undefined,
+        ...(state.ownedBy === undefined ? {} : { ownedBy: state.ownedBy }),
         problems: [...(sandboxProblem === undefined ? [] : [sandboxProblem]), ...deviceProblems(spec.device, resolved), ...(forge === undefined ? [] : [forge])],
     } as DeployEnvironmentWire;
 };

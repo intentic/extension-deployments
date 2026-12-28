@@ -50,7 +50,7 @@ export const createRegistryChecks = (deps: RegistryDeps) => {
         const current = own.find((record) => record.outcome === "succeeded");
         const resolved = resolveDevice(spec.device, rows);
         const busy = own.some((record) => record.outcome === "queued" || record.outcome === "running");
-        if (current === undefined || resolved === undefined || busy || !deviceOnline(resolved) || deps.engine.stackState(watched.repo, spec.name).ownedElsewhere) {
+        if (current === undefined || resolved === undefined || busy || !deviceOnline(resolved) || deps.engine.stackState(watched.repo, spec.name).ownedBy !== undefined) {
             return undefined;
         }
         return { id: resolved.id, current };
