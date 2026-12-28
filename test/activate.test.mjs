@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
 import { test } from "node:test";
 
 /* The BUILT UI bundle against a host stub that refuses what the manifest never declared. */
@@ -11,14 +10,6 @@ const manifest = JSON.parse(await readFile(new URL(`../intentic-extension.json`,
 globalThis.__intenticHost = {
     modules: { "@intentic/extension-ui": new Proxy({}, { get: (_, key) => ({ __stub: key }) }) },
 };
-
-/* What the bundle takes from the running editor's kit that the installed one does not export yet (src/kit-ahead.ts): the
-   installed kit with those names beside its own. One it has gained since is left to it. */
-const KIT_AHEAD = [`SandboxMark`, `sandboxFaceOf`];
-const installed = await import(`@intentic/extension-ui`);
-const ahead = KIT_AHEAD.filter((name) => !(name in installed)).map((name) => `export const ${name} = globalThis.__intenticHost.modules["@intentic/extension-ui"].${name};`);
-const kit = `data:text/javascript,${encodeURIComponent([`export * from ${JSON.stringify(import.meta.resolve(`@intentic/extension-ui`))};`, ...ahead].join(`\n`))}`;
-registerHooks({ resolve: (specifier, context, next) => (specifier === `@intentic/extension-ui` ? { url: kit, shortCircuit: true } : next(specifier, context)) });
 
 const { activate } = await import(`../dist/extension.js`);
 
