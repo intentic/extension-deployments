@@ -2,7 +2,8 @@ import type { HostQuery, IntenticApi } from "@intentic/extension-api";
 import { computed, nextTick, ref, watchEffect } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { deploymentsBadge, watchConnections } from "./attention";
+import { deployBoards, deploymentsBadge, seenOf, startVisit, tellBoards, watchConnections } from "./attention";
+import { estateOf, machineBadge, needsBadge, updatesBadge, wholeOf } from "./estate";
 import { bindHost } from "./host";
 import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
 
@@ -162,5 +163,98 @@ describe(`deploymentsBadge`, () => {
             staging: board([down(`b`, `web`)], { seenAt: 5 }),
         });
         expect(deploymentsBadge()).toEqual({ count: 1, tone: `danger`, tooltip: `production: api exited` });
+    });
+
+    // ---- the page open ----
+
+    const reads = () => [...deployBoards()].map(([connection, board]) => ({ connection, board, failed: undefined }));
+    /** The backend's `/seen` answers its own clock, as the daemon does. */
+    const serveSeen = async (boards: Record<string, unknown>, clock: { now: number }): Promise<string[]> => {
+        const stamped: string[] = [];
+        bindHost({
+            sandbox: cachingSandbox(),
+            backend: {
+                json: (path: string) => {
+                    const connection = path.split(`/`)[1] ?? ``;
+                    if (path.endsWith(`/seen`)) {
+                        stamped.push(connection);
+                        return Promise.resolve({ seenAt: clock.now });
+                    }
+                    return Promise.resolve(boards[connection]);
+                },
+            },
+        } as unknown as IntenticApi);
+        watchConnections(Object.keys(boards));
+        await vi.waitFor(() => expect(deploymentsBadge()).toBeDefined());
+        return stamped;
+    };
+
+    it(`keeps the number somebody followed while the page is open, and clears it once they leave`, async () => {
+        const stamped = await serveSeen({ production: board([down(`a`, `api`)]), staging: board([]) }, { now: 10 });
+        const leave = startVisit(reads());
+        await vi.waitFor(() => expect(stamped).toEqual([`production`, `staging`]));
+        expect(deploymentsBadge()).toMatchObject({ count: 1, tone: `danger` });
+
+        leave();
+        await vi.waitFor(() => expect(deploymentsBadge()).toBeUndefined());
+        // Once on arriving, once on leaving: what broke while the page was open was on it.
+        expect(stamped).toHaveLength(4);
+    });
+
+    it(`takes a board read before the stamp for what it is on the next visit`, async () => {
+        await serveSeen({ production: board([down(`a`, `api`)]) }, { now: 10 });
+        startVisit(reads())();
+        await vi.waitFor(() => expect(deploymentsBadge()).toBeUndefined());
+        const [first] = reads();
+        expect(first?.board.seenAt).toBeUndefined();
+        expect(first === undefined ? undefined : seenOf(first.connection, first.board)).toBe(10);
+    });
+
+    it(`does not let a page opened beside the first end its visit`, async () => {
+        await serveSeen({ production: board([down(`a`, `api`)]) }, { now: 10 });
+        const leave = startVisit(reads());
+        startVisit(reads())();
+        await nextTick();
+        expect(deploymentsBadge()).toMatchObject({ count: 1 });
+        leave();
+        await vi.waitFor(() => expect(deploymentsBadge()).toBeUndefined());
+    });
+
+    it(`stamps nothing for a visit the sandbox was switched away from`, async () => {
+        const stamped = await serveSeen({ production: board([down(`a`, `api`)]) }, { now: 10 });
+        const leave = startVisit(reads());
+        await vi.waitFor(() => expect(stamped).toHaveLength(1));
+        resetSandboxScope();
+        leave();
+        await nextTick();
+        expect(stamped).toHaveLength(1);
+    });
+
+    it(`counts what the open page has just read, before its own next poll, and names a computer by its name`, async () => {
+        await serveSeen({ staging: board([down(`a`, `api`)]), "device:z440": board([]) }, { now: 10 });
+        const [staging] = reads();
+        tellBoards([{ connection: `device:z440`, board: staging?.board }, { connection: `staging`, board: undefined }]);
+        expect(deploymentsBadge()).toMatchObject({ count: 2, tooltip: `2 needing you on staging, z440` });
+    });
+
+    it(`is the number the page's own parts add up to`, async () => {
+        const update3 = [update(`c`, `db`), update(`d`, `db`), update(`e`, `cache`)];
+        const stackOf = (name: string) => ({ kind: `stack`, id: name, name, state: `running`, server: `s`, updateAvailable: false, services: [], url: `` });
+        const servers = [{ id: `s`, name: `s`, state: `ok`, url: `` }];
+        const cases = [
+            { production: board([down(`a`, `api`), ...update3], { resources: [`api`, `db`, `cache`].map(stackOf), servers }), staging: board([down(`b`, `gone`)]) },
+            { production: board(update3, { resources: [`db`, `cache`].map(stackOf), servers }), staging: board([]) },
+        ];
+        for (const [index, boards] of cases.entries()) {
+            resetSandboxScope();
+            await serve(boards);
+            const estate = estateOf({ reads: reads(), environments: [], manifestErrors: [], inProject: () => true, seenOf });
+            const tile = deploymentsBadge();
+            const row = index === 0 ? needsBadge(estate) : updatesBadge(estate);
+            expect({ count: row?.count, tone: row?.tone }).toEqual({ count: 2, tone: index === 0 ? `danger` : `info` });
+            expect({ count: tile?.count, tone: tile?.tone }).toEqual({ count: row?.count, tone: row?.tone });
+            const parts = [...estate.machines.map((machine) => machineBadge(wholeOf(machine))), { count: estate.looseNews.length, tone: tile?.tone }];
+            expect(parts.filter((part) => part?.tone === tile?.tone).reduce((sum, part) => sum + (part?.count ?? 0), 0)).toBe(tile?.count);
+        }
     });
 });

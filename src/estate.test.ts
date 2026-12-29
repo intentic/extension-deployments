@@ -2,7 +2,26 @@ import { expect, test } from "vitest";
 import { machineMark } from "./board/marks";
 import { type DeployOverviewResponse, DeployOverviewResponseSchema } from "./contract";
 import { DeployEnvironmentWireSchema } from "./deploysWire";
-import { ALL, type BoardRead, type Estate, estateOf, machineTone, matches, placeWords, scopeOf, serviceState, showOf, statusWords, tabOf, tallyOf, viewOf } from "./estate";
+import {
+    ALL,
+    awayWords,
+    type BoardRead,
+    type Estate,
+    estateOf,
+    machineBadge,
+    machineTone,
+    matches,
+    needsBadge,
+    scopeOf,
+    serviceState,
+    showOf,
+    standingOf,
+    statusWords,
+    tabOf,
+    updatesBadge,
+    viewOf,
+    wholeOf,
+} from "./estate";
 
 // The estate's arithmetic: every computer at once, a managed environment in place of the raw stack it manages,
 // and a stopped sibling beside running ones reading as trouble, never as "running".
@@ -240,7 +259,7 @@ test("a nearly full disk and a computer that cannot be read are needs of their o
         [`marta`, []],
         [`komodo`, [`unreachable`]],
     ]);
-    expect(tallyOf(estate)).toEqual({ all: 4, needs: 3, stopped: 1, worst: `danger` });
+    expect(standingOf(estate)).toEqual({ worst: `danger`, updates: false, stopped: true });
 });
 
 test("what each scope lists: everything leaves out empty computers, needs keeps only what is wrong", () => {
@@ -283,11 +302,11 @@ test("incidents about nothing listed are said by the computer whose board has th
         inProject: all,
     });
     expect(estate.machines.map((machine) => [machine.name, machine.needs])).toEqual([
-        [`z440`, [{ kind: `alert`, tone: `danger`, words: `removed unhealthy` }]],
-        [`hetzner`, [{ kind: `alert`, tone: `danger`, words: `hetzner is unreachable` }]],
+        [`z440`, [{ kind: `alert`, tone: `danger`, words: `removed unhealthy`, isNew: true }]],
+        [`hetzner`, [{ kind: `alert`, tone: `danger`, words: `hetzner is unreachable`, isNew: true }]],
     ]);
     expect(estate.loose.map((incident) => incident.summary)).toEqual([`site failed`]);
-    expect(tallyOf(estate).needs).toBe(3);
+    expect(needsBadge(estate)).toMatchObject({ count: 3, tone: `danger` });
 });
 
 test("find answers by stack, service, image, computer and repository", () => {
@@ -314,13 +333,13 @@ test("the URL's words fall back to the defaults on anything else", () => {
 });
 
 test("a scope reads back from the URL as it was written", () => {
-    for (const scope of [ALL, { kind: `needs` }, { kind: `stopped` }, { kind: `computer`, key: `device:z440` }, { kind: `repo`, repo: `shop` }] as const) {
+    for (const scope of [ALL, { kind: `needs` }, { kind: `updates` }, { kind: `stopped` }, { kind: `computer`, key: `device:z440` }, { kind: `repo`, repo: `shop` }] as const) {
         expect(scopeOf(showOf(scope))).toEqual(scope);
     }
     expect(showOf(ALL)).toBeUndefined();
 });
 
-test("a computer with no running stack to name says why in a word or two, and one with stacks leaves it to their names", () => {
+test("only a computer that does not answer says so in words, and it is a point where one with trouble on it is a glyph", () => {
     const estate = estateOf({
         reads: [
             read(`device:up`, { resources: [stack(`one`, `running`, [{ name: `a`, state: `up` }]), stack(`old`, `stopped`, [{ name: `o`, state: `stopped` }])] }),
@@ -334,13 +353,13 @@ test("a computer with no running stack to name says why in a word or two, and on
         manifestErrors: [],
         inProject: all,
     });
-    expect(Object.fromEntries(estate.machines.map((machine) => [machine.name, placeWords(machine)]))).toEqual({
+    expect(Object.fromEntries(estate.machines.map((machine) => [machine.name, awayWords(machine)]))).toEqual({
         up: undefined,
-        parked: `2 stopped`,
-        bare: `No stacks`,
+        parked: undefined,
+        bare: undefined,
         asleep: `Offline`,
         shut: `Can't be read`,
-        slow: `Reading its stacks`,
+        slow: undefined,
     });
     // A computer that does not answer is a point in the index; a glyph is kept for something broken on one that does.
     expect(Object.fromEntries(estate.machines.map((machine) => [machine.name, machineMark(machine).kind]))).toEqual({
@@ -373,4 +392,134 @@ test("a stack another sandbox deployed carries that sandbox's address, a stack o
     });
     const owners = Object.fromEntries(estate.stacks.map((part) => [part.name, part.owner]));
     expect(owners).toEqual({ mine: undefined, theirs: { url }, unnamed: { url: undefined }, shop: { url } });
+});
+
+// ---- the badge that led here ------------------------------------------------------------------------------------------
+
+const LOOKED = 100;
+const alerted = (id: string, type: string, resource: string | undefined, ts: number, over: Record<string, unknown> = {}) => ({
+    id,
+    type,
+    level: `critical`,
+    resolved: false,
+    ts,
+    ...(resource === undefined ? {} : { resource }),
+    ...over,
+});
+const broke = (resource: string, ts: number) => alerted(`${resource}-${ts}`, `StackStateChange`, resource, ts, { to: `unhealthy` });
+const newer = (resource: string, ts: number, id = `${resource}-image`) => alerted(id, `StackImageUpdateAvailable`, resource, ts);
+
+const eventful = (seenOf?: () => number | undefined): Estate =>
+    estateOf({
+        reads: [
+            read(`device:quiet`, { seenAt: LOOKED, resources: [stack(`calm`, `running`, RUNNING)] }),
+            read(`device:old`, { seenAt: LOOKED, resources: [stack(`known`, `unhealthy`, RUNNING)], alerts: [broke(`known`, LOOKED - 1)] }),
+            read(`device:hit`, {
+                seenAt: LOOKED,
+                resources: [stack(`fine`, `running`, RUNNING), stack(`known-too`, `unhealthy`, RUNNING), stack(`shop`, `unhealthy`, RUNNING)],
+                alerts: [broke(`shop`, LOOKED + 1), broke(`known-too`, LOOKED - 1)],
+            }),
+            read(`komodo`, {
+                seenAt: LOOKED,
+                servers: [{ id: `s1`, name: `hetzner`, state: `ok`, url: `` }],
+                resources: [
+                    stack(`blog`, `running`, RUNNING, { server: `hetzner`, updateAvailable: true }),
+                    stack(`parked`, `stopped`, [], { server: `hetzner` }),
+                    stack(`wiki`, `running`, RUNNING, { server: `hetzner`, updateAvailable: true }),
+                ],
+                alerts: [
+                    // One stack, three services with a newer image each: one thing to look at.
+                    newer(`blog`, LOOKED + 2, `i1`),
+                    newer(`blog`, LOOKED + 2, `i2`),
+                    newer(`blog`, LOOKED + 2, `i3`),
+                    newer(`parked`, LOOKED + 2),
+                    newer(`wiki`, LOOKED - 2),
+                    alerted(`b`, `BuildFailed`, `site`, LOOKED + 3),
+                    alerted(`y`, `ResourceSyncPendingUpdates`, `sync`, LOOKED + 3),
+                    alerted(`y0`, `ResourceSyncPendingUpdates`, `sync-seen`, LOOKED - 3),
+                ],
+            }),
+        ],
+        environments: [],
+        manifestErrors: [],
+        inProject: all,
+        ...(seenOf === undefined ? {} : { seenOf }),
+    });
+
+test("each part of the page wears its own part of the tile's number, and a standing outage wears none", () => {
+    const estate = eventful();
+    // The tile says 2: the shop on `hit`, and a build no stack here stands for, which leads the page as a notice.
+    expect(needsBadge(estate)).toMatchObject({ count: 2, tone: `danger` });
+    expect(updatesBadge(estate)).toMatchObject({ count: 3, tone: `info` });
+    expect(Object.fromEntries(estate.machines.map((machine) => [machine.name, machineBadge(wholeOf(machine))]))).toEqual({
+        hit: { count: 1, tone: `danger`, tooltip: `shop unhealthy` },
+        old: undefined,
+        quiet: undefined,
+        hetzner: { count: 2, tone: `info`, tooltip: `2 updates available` },
+    });
+    expect(estate.loose.map((incident) => incident.summary)).toEqual([`site failed`, `sync has a newer image`]);
+});
+
+test("what is new leads: its computer the page, its stack the ones that stand as badly", () => {
+    const estate = eventful();
+    expect(estate.machines.map((machine) => machine.name)).toEqual([`hit`, `old`, `quiet`, `hetzner`]);
+    expect(estate.machines[0]?.stacks.map((part) => part.name)).toEqual([`shop`, `known-too`, `fine`]);
+});
+
+test("a newer image passes the stacks with nothing to say, never one with something wrong", () => {
+    const estate = estateOf({
+        reads: [read(`device:z440`, { resources: [stack(`api`, `running`, RUNNING), stack(`shop`, `running`, RUNNING), stack(`wiki`, `running`, RUNNING)], alerts: [newer(`wiki`, 5)] })],
+        environments: [DeployEnvironmentWireSchema.parse({ repo: `shop`, stack: `shop`, device: `z440`, deviceId: `z440`, state: `running`, ownedElsewhere: false, ungranted: [`KEY`] })],
+        manifestErrors: [],
+        inProject: all,
+    });
+    expect(estate.stacks.map((part) => part.name)).toEqual([`shop`, `wiki`, `api`]);
+});
+
+test("a stopped stack with news is listed, not folded away under a number that counts it", () => {
+    const hetzner = eventful().machines.find((machine) => machine.name === `hetzner`);
+    expect(hetzner?.stacks.map((part) => part.name)).toEqual([`blog`, `wiki`, `parked`]);
+    expect(eventful(() => LOOKED + 9).machines.find((machine) => machine.name === `hetzner`)?.resting.map((part) => part.name)).toEqual([`parked`]);
+});
+
+test("the updates list is every stack with a newer image, seen or not", () => {
+    const names = (estate: Estate) => viewOf(estate, { kind: `updates` }, ``).flatMap((view) => view.stacks.map((part) => part.name));
+    expect(names(eventful())).toEqual([`blog`, `wiki`, `parked`]);
+    expect(names(eventful(() => LOOKED + 9))).toEqual([`blog`, `wiki`]);
+    expect(standingOf(eventful()).updates).toBe(true);
+});
+
+test("a narrower list heads a computer with what is new among the stacks it lists", () => {
+    const [stopped] = viewOf(eventful(), { kind: `stopped` }, ``);
+    expect(stopped === undefined ? undefined : machineBadge(stopped)).toMatchObject({ count: 1, tone: `info` });
+});
+
+test("a computer nobody could ask yet wears the tile's mark, one looked at since only its point", () => {
+    const silent = (seenAt: Record<string, number>) => estateOf({ reads: [read(`device:z440`, { reachable: false, ...seenAt })], environments: [], manifestErrors: [], inProject: all });
+    const mark = { mark: `exclamation-circle`, tone: `warning`, tooltip: `can't reach z440` };
+    expect(needsBadge(silent({}))).toEqual(mark);
+    expect(silent({}).machines.map((machine) => machineBadge(wholeOf(machine)))).toEqual([mark]);
+    expect(needsBadge(silent({ seenAt: LOOKED }))).toBeUndefined();
+});
+
+test("a deploy under way turns on its computer, beside a number or alone", () => {
+    const estate = estateOf({
+        reads: [read(`device:z440`, { resources: [stack(`shop`, `deploying`, RUNNING)] }), read(`device:omen`, { resources: [stack(`blog`, `running`, RUNNING)] })],
+        environments: [],
+        manifestErrors: [],
+        inProject: all,
+    });
+    expect(estate.machines.map((machine) => machineBadge(wholeOf(machine)))).toEqual([{ running: `1 deploying` }, undefined]);
+});
+
+test("a disk alert is said in words until the disk's own meter has turned", () => {
+    const words = (diskPercent: number) =>
+        estateOf({
+            reads: [read(`device:z440`, { servers: [{ id: `z`, name: `z440`, state: `ok`, diskPercent, url: `` }], alerts: [alerted(`d`, `ServerDisk`, undefined, 1, { server: `z440` })] })],
+            environments: [],
+            manifestErrors: [],
+            inProject: all,
+        }).machines[0]?.needs.map((need) => need.kind);
+    expect(words(60)).toEqual([`alert`]);
+    expect(words(80)).toEqual([]);
 });

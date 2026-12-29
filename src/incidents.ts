@@ -89,6 +89,21 @@ export const incidents = (alerts: readonly DeployAlert[]): Incident[] =>
 export const unseenIncidents = (all: readonly Incident[], seenAt: number | undefined): Incident[] =>
     all.filter((incident) => incident.alert.ts > (seenAt ?? 0));
 
+// Several alerts of one kind about one thing are one thing to look at (a Komodo stack alerts once for every service with a
+// newer image), so a count of these is a count of what the page it leads to lists. The newest speaks for them.
+export const oneEach = (all: readonly Incident[]): Incident[] => {
+    const told = new Set<string>();
+    return all.filter(({ alert }) => {
+        const subject = `${alert.type}|${alert.resource ?? alert.server ?? alert.id}`;
+        const first = !told.has(subject);
+        told.add(subject);
+        return first;
+    });
+};
+
+/** What is new on a board since the reader last looked, one of each: what the rail counts, and what the page marks. */
+export const newsOf = (alerts: readonly DeployAlert[], seenAt: number | undefined): Incident[] => oneEach(unseenIncidents(incidents(alerts), seenAt));
+
 const RANK: Record<IncidentTone, number> = { danger: 0, warning: 1, info: 2 };
 
 // Worst tier present, and only that tier: one tile carries one number, so mixing "2 down" with "6 updates" into an 8

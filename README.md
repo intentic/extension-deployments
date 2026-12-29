@@ -20,7 +20,8 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   logo with the stack's own state on the corner. The backend passes on the address the computer recorded; the editor's kit
   (`SandboxMark`) finds the name and logo in the reader's account, and draws an initial or a plain glyph where there is none.
 - Join a running thing back to the repository it was built from.
-- Notice incidents, keep their opening and recovery times and carry them to the rail as a badge.
+- Notice incidents, keep their opening and recovery times, carry them to the rail as a badge, and carry that same badge on
+  through the index and a computer's heading to the stack it is about.
 - List a managed stack that is down, or whose last deploy went wrong, in the Inbox (host 2.103.0 on), with the board's own Fix.
 - Act on what is running: deploy, restart, start, stop, pull-and-deploy, and start an agent to fix a broken one. That
   agent runs as the **Deployment fixes** job the manifest declares (`contributes.modelRoles`, `deployment-fix`,
@@ -122,14 +123,15 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
 - [src/DeploymentsView.vue](src/DeploymentsView.vue): the view, composed. [src/estate.ts](src/estate.ts) is its
   arithmetic, pure and tested: every computer with its stacks, an environment in place of the raw stack it manages, a
   stopped sibling beside running ones read as trouble, what is wrong in words with the reason it was given, what needs
-  somebody (a computer that cannot be read and a disk past 90% count too), what the index counts, what a scope or a
-  search shows, and what the URL names. [src/changes.ts](src/changes.ts) is the list of changes: newest first, a run of
+  somebody (a computer that cannot be read and a disk past 90% count too), what is new since the reader last looked and
+  which part of the page wears it, what a scope or a search shows, and what the URL names. [src/changes.ts](src/changes.ts) is the list of changes: newest first, a run of
   the same thing on one stack told once, who did it, and where the reader last looked.
   [src/room.ts](src/room.ts) is the room a computer has left: memory, disk and a Komodo's CPU as what is free, when that
   is worth noticing, and which one stands for the computer.
   [src/useEstate.ts](src/useEstate.ts) reads every board at once and the stack inspector's five reads.
 - [src/board/](src/board/): what the view is drawn with. [EstateRail](src/board/EstateRail.vue) is the index beside the
-  page, a picker on a phone; a computer in it wears a [gauge](src/board/RoomGauge.vue) of its room. A
+  page, a picker on a phone; a computer in it wears a [gauge](src/board/RoomGauge.vue) of its room.
+  [BadgeChip](src/board/BadgeChip.vue) is the rail's chip on the page. A
   [MachineGroup](src/board/MachineGroup.vue) per computer heads its rows with that room [in a line](src/board/RoomLine.vue),
   or, on the computer's own page, [as figures](src/board/MachineHead.vue). A [StackRow](src/board/StackRow.vue) per stack
   says under its name what is wrong and what it runs, and at its end since when. [marks.ts](src/board/marks.ts) says
@@ -147,6 +149,8 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
 - [src/launchAgent.ts](src/launchAgent.ts): the two presses that put an agent on a stack, behind the agents board's
   launch card.
 - [src/incidents.ts](src/incidents.ts): what counts as an incident rather than as noise.
+- [src/badge.ts](src/badge.ts): the one badge the tile, the index and the headings wear, each for its part.
+  [src/attention.ts](src/attention.ts) feeds the tile and keeps when the reader last looked, over a visit.
 - [src/stateVisual.ts](src/stateVisual.ts): one mapping from a state to how it reads, so nothing invents its own colour.
 - [src/extension.ts](src/extension.ts): activation, and why it is one tile however many Komodos are connected.
 
@@ -243,6 +247,13 @@ Deployments tile, and the view draws them all together: a group per computer (a 
 tile's badge adds up what every connection owes, opening the view reads them all, and the list of changes draws a line
 where the oldest of those marks stood.
 
+**The badge leads to its stack (2026-12-29).** The tile's number stands for as long as the page is open, and clears on leaving:
+opening the page used to clear it on the spot, so the page had nothing left to show for it. In between, the same chip stands on
+the row of the index it belongs to and on the computer's heading, and the stack itself says "New". Broken things lead to Needs
+attention, newer images to Updates, a computer nobody could ask yet to itself with the tile's own mark, and a deploy turns on
+its computer. These are the only numbers in the index: until then each row counted what it holds, and none of those was the
+number that had led there. Trouble the reader has already seen is a point, never a number.
+
 **An index beside a list (2026-12-22).** Until then the page was a map: a plate per stack, its edge a bar cut one
 segment per service, over a tape of dots. Most of its ink was unnamed green meaning "fine", a failure was said four
 times and its reason nowhere, a nearly full disk sat at a card's foot, and opening a stack folded the map into a second,
@@ -250,13 +261,13 @@ different rail. Now the index stays where it is, whatever is open. It narrows th
 every computer, one with a broken stack first, and does not reopen where it was left, since a page asked "is anything broken?"
 would then answer for one computer. Only the disk turns red: memory and CPU run high on a computer that is simply working.
 
-**A computer in the index says all of itself (2026-12-25).** Its state, its stacks by name (the ones in trouble first, in
-their ink) and its room, drawn as the model picker draws an account's allowance: memory over disk, each bar as long as what
-is left, and the share left of the tighter one (a full disk before anything). Until then it was a chevron, a count and a
-tree to unfold. Its stacks become rows there only while one of them is open. Room is said as what is free everywhere, by
+**A computer in the index is one line (2026-12-25).** Its state, its name and its room, drawn as the model picker draws an
+account's allowance: memory over disk, each bar as long as what is left, and the share left of the tighter one (a full disk
+before anything) once it is running out. Its stacks are the page's to list: they stood under it by name until 2026-12-29,
+and an open stack now lights its computer instead of unfolding there. Room is said as what is free everywhere, by
 the bar and by the figure: a bar of what was used beside a figure of what was free had to be worked out.
 
-**The view's addresses.** `?show=` narrows the page to `needs`, `stopped`, one computer (its connection, or
+**The view's addresses.** `?show=` narrows the page to `needs`, `updates`, `stopped`, one computer (its connection, or
 `<komodo>#<server>`) or one repository's pipeline (`repo:<repo>`); without it, or naming something gone, the page shows
 everything. `?open=<connection>/<stack id>` opens a stack in the inspector, in the list's place, with `&service=` and `&tab=`
 (`files`, `config`, `history`; logs by default). `?window=` sets how far back the changes reach (`1h`, `7d`, `30d`; `24h`

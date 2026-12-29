@@ -11,14 +11,17 @@ import {
 } from "./contract";
 import { type DeployEnvironmentWire, type DeployOutcomeWire, isLiveOutcome, type ManifestErrorWire } from "./deploysWire";
 import { environmentState, recordTime, shortCommit } from "./environments";
-import { type Incident, incidents } from "./incidents";
+import type { ViewBadge } from "@intentic/extension-api";
+import { badgeOf } from "./badge";
+import { type Incident, incidents, newsOf, oneEach } from "./incidents";
 import { roomOf } from "./room";
 
 // THE ESTATE, READ ONCE (2026-12-16). The board used to show one connection at a time behind a picker. It is now every
 // computer at once, a list of stacks each, with an index beside it (2026-12-22: until then a map of plates, whose
 // anonymous green bars were most of its ink and which said each failure four times). This module is its arithmetic,
 // pure: which computers there are, which stacks each runs (a managed environment in place of the raw stack it manages),
-// what is wrong with each and why, in words, what the index counts, what a scope shows, and which part the URL names.
+// what is wrong with each and why, in words, what is new since the reader last looked and the badge each part of the page
+// wears for it (badge.ts), what a scope shows, and which part the URL names.
 
 export type Source = `device` | `komodo`;
 
@@ -60,7 +63,9 @@ export interface StackPart {
     readonly deploying: boolean;
     /** An open incident names it. */
     readonly incident: boolean;
-    /** Down with nothing wrong: folded into its computer's "stopped" line. */
+    /** What happened to it since the reader last looked. */
+    readonly news: readonly Incident[];
+    /** Down with nothing wrong and nothing new: folded into its computer's "stopped" line. */
     readonly resting: boolean;
     /** Another sandbox deployed it, which alone may drive it: that one's address, where the computer said it. */
     readonly owner: { readonly url: string | undefined } | undefined;
@@ -70,7 +75,7 @@ export interface StackPart {
 export type MachineNeed =
     | { readonly kind: `unreachable`; readonly tone: NeedTone; readonly words: string }
     | { readonly kind: `disk`; readonly tone: NeedTone; readonly percent: number }
-    | { readonly kind: `alert`; readonly tone: NeedTone; readonly words: string };
+    | { readonly kind: `alert`; readonly tone: NeedTone; readonly words: string; readonly isNew: boolean };
 
 /** One computer, or one of a Komodo's servers. */
 export interface MachinePart {
@@ -90,6 +95,10 @@ export interface MachinePart {
     readonly resting: readonly StackPart[];
     readonly sandboxes: readonly { readonly name: string; readonly running: boolean }[] | undefined;
     readonly needs: readonly MachineNeed[];
+    /** What happened to the computer itself since the reader last looked. */
+    readonly news: readonly Incident[];
+    /** It does not answer, and nobody has looked at it yet. */
+    readonly away: boolean;
     /** Komodo's link for the server; empty on a computer. */
     readonly url: string;
 }
@@ -100,8 +109,10 @@ export interface Estate {
     readonly manifestErrors: readonly ManifestErrorWire[];
     /** Rows the open project put out of sight. */
     readonly hidden: number;
-    /** Open incidents about nothing listed here (a Komodo build, a procedure), so each is still said somewhere. */
+    /** Incidents about nothing listed here (a Komodo build, a procedure), so each is still said somewhere. */
     readonly loose: readonly Incident[];
+    /** The ones of those since the reader last looked. */
+    readonly looseNews: readonly Incident[];
 }
 
 /** How a board read stands, per connection. */
@@ -217,6 +228,7 @@ const partOf = (input: {
     readonly resource: DeployResource | undefined;
     readonly environment: DeployEnvironmentWire | undefined;
     readonly open: ReadonlyMap<string, Incident>;
+    readonly news: readonly Incident[];
 }): StackPart => {
     const { connection, machine, resource, environment } = input;
     const name = environment?.stack ?? resource?.name ?? `?`;
@@ -226,6 +238,7 @@ const partOf = (input: {
     const state = environment === undefined ? raw : environment.active !== undefined || resource === undefined ? environmentState(environment) : raw;
     const problems = [...serviceProblems(services, state), ...(environment === undefined ? [] : environmentProblems(environment))];
     const incident = input.open.get(name);
+    const news = input.news.filter((each) => each.alert.resource === name);
     const broken = state === `unhealthy` || incident !== undefined;
     // Broken with nothing above to say how: the computer's or Komodo's own word for it, else what the incident says.
     if (problems.length === 0 && broken) {
@@ -254,7 +267,8 @@ const partOf = (input: {
         tone: broken ? `danger` : problems.length > 0 ? `warning` : undefined,
         deploying: state === `deploying` || (environment?.active !== undefined && isLiveOutcome(environment.active.outcome)),
         incident: incident !== undefined,
-        resting: state === `stopped` && problems.length === 0,
+        news,
+        resting: state === `stopped` && problems.length === 0 && news.length === 0,
         owner:
             resource?.ownedElsewhere === true || environment?.ownedElsewhere === true
                 ? { url: resource?.ownedBy ?? environment?.ownedBy }
@@ -262,15 +276,24 @@ const partOf = (input: {
     };
 };
 
+/** Whether it broke since the reader last looked; a newer image is news too, and nothing broken. */
+export const brokeSince = (part: StackPart): boolean => part.news.some((incident) => incident.tone !== `info`);
+
+// Among stacks that stand as badly, what just broke leads; a newer image only passes the ones with nothing to say.
 const byWorst = (a: StackPart, b: StackPart): number =>
-    STATE_RANK[a.state] - STATE_RANK[b.state] || Number(b.incident) - Number(a.incident) || b.problems.length - a.problems.length || a.name.localeCompare(b.name);
+    STATE_RANK[a.state] - STATE_RANK[b.state] ||
+    Number(brokeSince(b)) - Number(brokeSince(a)) ||
+    Number(b.incident) - Number(a.incident) ||
+    b.problems.length - a.problems.length ||
+    Number(b.news.length > 0) - Number(a.news.length > 0) ||
+    a.name.localeCompare(b.name);
 
 // ---- the estate -----------------------------------------------------------------------------------------------------
 
 const UNPLACED = `Not on a server`;
 
 /** The open incidents on a board that want somebody (an update waiting is news, never a need), newest first. */
-const openIncidents = (alerts: readonly DeployAlert[]): Incident[] => incidents(alerts).filter((incident) => incident.tone !== `info`);
+const openIncidents = (alerts: readonly DeployAlert[]): Incident[] => oneEach(incidents(alerts)).filter((incident) => incident.tone !== `info`);
 
 /** Each incident under the name it is about; the newest, where there are several. */
 const byResource = (open: readonly Incident[]): Map<string, Incident> =>
@@ -280,7 +303,7 @@ const needOf = (tone: Incident[`tone`]): NeedTone => (tone === `danger` ? `dange
 
 // A full disk stops every deploy and most databases on a computer, and nobody goes looking for it, so it is a need;
 // memory is busy by design (a Windows computer running WSL sits at 90%), so its meter says it and nothing more.
-const machineNeeds = (input: { readonly reachable: boolean; readonly reading: boolean; readonly reason: string | undefined; readonly server: DeployServer | undefined; readonly open: readonly Incident[] }): MachineNeed[] => {
+const machineNeeds = (input: { readonly reachable: boolean; readonly reading: boolean; readonly reason: string | undefined; readonly server: DeployServer | undefined; readonly open: readonly Incident[]; readonly news: readonly Incident[] }): MachineNeed[] => {
     const needs: MachineNeed[] = [];
     if (!input.reachable && !input.reading) {
         needs.push({ kind: `unreachable`, tone: `warning`, words: input.reason ?? `Could not read its stacks` });
@@ -290,9 +313,9 @@ const machineNeeds = (input: { readonly reachable: boolean; readonly reading: bo
         needs.push({ kind: `disk`, tone: `danger`, percent: 100 - disk.left });
     }
     for (const incident of input.open) {
-        // The disk's own alert says what its meter already does.
-        if (incident.alert.type !== `ServerDisk` || disk === undefined) {
-            needs.push({ kind: `alert`, tone: needOf(incident.tone), words: incident.summary });
+        // The disk's own alert says what its meter already does, once the meter has turned.
+        if (incident.alert.type !== `ServerDisk` || disk?.tone === undefined) {
+            needs.push({ kind: `alert`, tone: needOf(incident.tone), words: incident.summary, isNew: input.news.some((each) => each.alert.id === incident.alert.id) });
         }
     }
     return needs;
@@ -307,8 +330,10 @@ const frame = (input: {
     readonly server: DeployServer | undefined;
     readonly parts: readonly StackPart[];
     readonly sandboxes?: MachinePart[`sandboxes`];
-    /** Open incidents about the computer itself. */
+    /** Open incidents about the computer itself, and which of them are new. */
     readonly open?: readonly Incident[];
+    readonly news?: readonly Incident[];
+    readonly seenAt: number | undefined;
 }): MachinePart => {
     const board = input.read.board;
     const sorted = input.parts.toSorted(byWorst);
@@ -316,6 +341,7 @@ const frame = (input: {
     const reachable = board?.reachable ?? input.read.failed === undefined;
     const reason = input.read.failed ?? board?.unreachableReason;
     const reading = board === undefined && input.read.failed === undefined;
+    const news = input.news ?? [];
     return {
         key: input.key,
         connection: input.connection,
@@ -328,7 +354,9 @@ const frame = (input: {
         stacks: live,
         resting: sorted.filter((part) => part.resting),
         sandboxes: input.sandboxes,
-        needs: machineNeeds({ reachable, reading, reason, server: input.server, open: input.open ?? [] }),
+        needs: machineNeeds({ reachable, reading, reason, server: input.server, open: input.open ?? [], news }),
+        news,
+        away: board?.reachable === false && input.seenAt === undefined,
         url: input.server?.url ?? ``,
     };
 };
@@ -342,17 +370,28 @@ export const estateOf = (input: {
     readonly environments: readonly DeployEnvironmentWire[];
     readonly manifestErrors: readonly ManifestErrorWire[];
     readonly inProject: (repo: string) => boolean;
+    /** When the reader last looked at a connection (attention.ts); its board's own mark when left out. */
+    readonly seenOf?: (connection: string, board: DeployOverviewResponse) => number | undefined;
 }): Estate => {
+    const seenOf = input.seenOf ?? ((_connection, board) => board.seenAt);
     const machines: MachinePart[] = [];
     const shown = input.environments.filter((environment) => input.inProject(environment.repo));
     const errors = input.manifestErrors.filter((error) => input.inProject(error.repo));
     const hidden = input.environments.length - shown.length + (input.manifestErrors.length - errors.length);
     const placed = new Set<DeployEnvironmentWire>();
     const loose: Incident[] = [];
+    const looseNews: Incident[] = [];
+    // What no row stands for: a need is said for as long as it is open, an update waiting only while it is news.
+    const unlisted = (open: readonly Incident[], news: readonly Incident[]): void => {
+        loose.push(...open, ...news.filter((incident) => incident.tone === `info`));
+        looseNews.push(...news);
+    };
     for (const read of input.reads) {
         const { connection, board } = read;
         const alerts = openIncidents(board?.alerts ?? []);
         const open = byResource(alerts);
+        const seenAt = board === undefined ? undefined : seenOf(connection, board);
+        const news = newsOf(board?.alerts ?? [], seenAt);
         if (isDeviceConnection(connection)) {
             const device = deviceOf(connection);
             const here = shown.filter((environment) => environment.deviceId === device);
@@ -361,14 +400,16 @@ export const estateOf = (input: {
             const parts = [
                 ...here.map((environment) => {
                     placed.add(environment);
-                    return partOf({ connection, machine: connection, resource: all.find((resource) => resource.name === environment.stack), environment, open });
+                    return partOf({ connection, machine: connection, resource: all.find((resource) => resource.name === environment.stack), environment, open, news });
                 }),
                 ...all
                     .filter((resource) => resource.kind !== `stack` || !managed.has(resource.name))
-                    .map((resource) => partOf({ connection, machine: connection, resource, environment: undefined, open })),
+                    .map((resource) => partOf({ connection, machine: connection, resource, environment: undefined, open, news })),
             ];
             // A computer's board is about that computer, so an incident no listed stack answers to (one since removed) is said there.
             const known = new Set(parts.map((part) => part.name));
+            const itsOwn = (incident: Incident): boolean => incident.alert.resource === undefined || !known.has(incident.alert.resource);
+            unlisted([], news.filter((incident) => incident.tone === `info` && itsOwn(incident)));
             machines.push(
                 frame({
                     key: connection,
@@ -379,7 +420,9 @@ export const estateOf = (input: {
                     server: board?.servers[0],
                     parts,
                     sandboxes: board?.sandboxes,
-                    open: alerts.filter((incident) => incident.alert.resource === undefined || !known.has(incident.alert.resource)),
+                    open: alerts.filter(itsOwn),
+                    news: news.filter((incident) => incident.tone !== `info` && itsOwn(incident)),
+                    seenAt,
                 }),
             );
             continue;
@@ -393,18 +436,20 @@ export const estateOf = (input: {
         }
         const names = [...servers.map((server) => server.name), ...[...byServer.keys()].filter((name) => !servers.some((server) => server.name === name))];
         if (names.length === 0) {
-            machines.push(frame({ key: connection, connection, name: connection, source: `komodo`, read, server: undefined, parts: [] }));
+            machines.push(frame({ key: connection, connection, name: connection, source: `komodo`, read, server: undefined, parts: [], seenAt }));
         }
         const listed = new Set((board?.resources ?? []).map((resource) => resource.name));
         const ofServer = (incident: Incident): string | undefined =>
             incident.alert.resource !== undefined && listed.has(incident.alert.resource)
                 ? undefined
                 : names.find((name) => name === incident.alert.resource || (incident.alert.resource === undefined && name === incident.alert.server));
-        loose.push(...alerts.filter((incident) => (incident.alert.resource === undefined || !listed.has(incident.alert.resource)) && ofServer(incident) === undefined));
+        const nowhere = (incident: Incident): boolean => (incident.alert.resource === undefined || !listed.has(incident.alert.resource)) && ofServer(incident) === undefined;
+        unlisted(alerts.filter(nowhere), news.filter(nowhere));
         for (const name of names) {
             const key = `${connection}#${name}`;
-            const parts = (byServer.get(name) ?? []).map((resource) => partOf({ connection, machine: key, resource, environment: undefined, open }));
-            machines.push(frame({ key, connection, name, source: `komodo`, read, server: servers.find((server) => server.name === name), parts, open: alerts.filter((incident) => ofServer(incident) === name) }));
+            const parts = (byServer.get(name) ?? []).map((resource) => partOf({ connection, machine: key, resource, environment: undefined, open, news }));
+            const about = (incident: Incident): boolean => ofServer(incident) === name;
+            machines.push(frame({ key, connection, name, source: `komodo`, read, server: servers.find((server) => server.name === name), parts, open: alerts.filter(about), news: news.filter(about), seenAt }));
         }
     }
     // Environments whose computer is not one of the board's connections (not paired here, or named wrong in the manifest):
@@ -424,23 +469,29 @@ export const estateOf = (input: {
                 source: `device`,
                 read: { connection, board: undefined, failed: reason },
                 server: undefined,
-                parts: environments.map((environment) => partOf({ connection, machine: connection, resource: undefined, environment, open: new Map() })),
+                parts: environments.map((environment) => partOf({ connection, machine: connection, resource: undefined, environment, open: new Map(), news: [] })),
+                seenAt: undefined,
             }),
         );
     }
     machines.sort((a, b) => placeOf(a) - placeOf(b));
-    return { machines, stacks: machines.flatMap((machine) => [...machine.stacks, ...machine.resting]), manifestErrors: errors, hidden, loose };
+    return { machines, stacks: machines.flatMap((machine) => [...machine.stacks, ...machine.resting]), manifestErrors: errors, hidden, loose, looseNews };
 };
 
-// A computer with a broken stack leads, so an outage is never below the fold. Nothing milder moves one: they otherwise
-// keep the order they are connected in. One with no stack to list (nothing deployed, not answering) goes last, or a
-// connection somebody retired would head the page above an outage.
-const placeOf = (machine: MachinePart): number => (machine.stacks.some((part) => part.tone === `danger`) ? 0 : carrying(machine) ? 1 : 2);
+// A computer where something broke since the reader last looked leads, then one with a broken stack, so an outage is never
+// below the fold. Nothing milder moves one: they otherwise keep the order they are connected in. One with no stack to list
+// (nothing deployed, not answering) goes last, or a connection somebody retired would head the page above an outage.
+const placeOf = (machine: MachinePart): number => {
+    if (newsOn(machine).some((incident) => incident.tone === `danger`)) {
+        return 0;
+    }
+    return machine.stacks.some((part) => part.tone === `danger`) ? 1 : carrying(machine) ? 2 : 3;
+};
 
 /** Whether a computer has any stack to list; one with none is still a place in the index. */
 export const carrying = (machine: MachinePart): boolean => machine.stacks.length > 0 || machine.resting.length > 0;
 
-/** Whether the stack a key names sits on this computer, folded or not: the one the index unfolds while it is open. */
+/** Whether the stack a key names sits on this computer, folded or not: the row the index lights while it is open. */
 export const holds = (machine: MachinePart, key: string | undefined): boolean =>
     key !== undefined && (machine.stacks.some((part) => part.key === key) || machine.resting.some((part) => part.key === key));
 
@@ -465,47 +516,66 @@ export const matches = (part: StackPart, machine: string, query: string): boolea
 
 // ---- the index and what it shows ----------------------------------------------------------------------------------
 
-/** What the page is showing: everything, what needs somebody, what is down, one computer, or one repository's stages. */
+/** What the page is showing: everything, what needs somebody, what has a newer image, what is down, one computer, or one repository's stages. */
 export type Scope =
-    | { readonly kind: `all` | `needs` | `stopped` }
+    | { readonly kind: `all` | `needs` | `updates` | `stopped` }
     | { readonly kind: `computer`; readonly key: string }
     | { readonly kind: `repo`; readonly repo: string };
 
 export const ALL: Scope = { kind: `all` };
 
-/** The index's counts, over every computer. A computer's own need (a full disk, no answer) counts beside its stacks'. */
-export const tallyOf = (estate: Estate): { readonly all: number; readonly needs: number; readonly stopped: number; readonly worst: NeedTone | undefined } => {
-    const tones = [...estate.stacks.flatMap((part) => (part.tone === undefined ? [] : [part.tone])), ...estate.machines.flatMap((machine) => machine.needs.map((need) => need.tone)), ...estate.loose.map((incident) => needOf(incident.tone))];
+/** Whether a stack has a newer image to run, by the registry's word or by an alert's. */
+export const updatable = (part: StackPart): boolean => part.resource?.updateAvailable === true || part.news.some((incident) => incident.tone === `info`);
+
+/** How the estate stands beyond what is new: the worst standing trouble, and which of the narrower lists hold anything. */
+export const standingOf = (estate: Estate): { readonly worst: NeedTone | undefined; readonly updates: boolean; readonly stopped: boolean } => {
+    const tones = [
+        ...estate.machines.map(machineTone),
+        // An update waiting is news and never a need (openIncidents).
+        ...estate.loose.flatMap((incident) => (incident.tone === `info` ? [] : [needOf(incident.tone)])),
+    ];
     return {
-        all: estate.stacks.length,
-        needs: tones.length,
-        stopped: estate.stacks.filter((part) => part.state === `stopped`).length,
-        worst: tones.includes(`danger`) ? `danger` : tones[0],
+        worst: tones.find((tone) => tone === `danger`) ?? tones.find((tone) => tone !== undefined),
+        updates: estate.stacks.some(updatable),
+        stopped: estate.stacks.some((part) => part.state === `stopped`),
     };
 };
 
-/** The worst thing on a computer, its own needs and its stacks' together: the point beside its name in the index. */
+// ---- the badge, part by part ----------------------------------------------------------------------------------------
+
+/** Everything new on a computer: about itself, and about each stack it runs. */
+const newsOn = (machine: MachinePart): Incident[] => [...machine.news, ...[...machine.stacks, ...machine.resting].flatMap((part) => part.news)];
+
+/** Everything new on the estate: what the rail's tile counts. */
+const newsIn = (estate: Estate): Incident[] => [...estate.looseNews, ...estate.machines.flatMap(newsOn)];
+
+/** What "Needs attention" wears: the tile's number whenever something broke, and its mark for a computer nobody could ask. */
+export const needsBadge = (estate: Estate): ViewBadge | undefined =>
+    badgeOf({ news: newsIn(estate).filter((incident) => incident.tone !== `info`), away: estate.machines.flatMap((machine) => (machine.away ? [machine.name] : [])) });
+
+/** What "Updates" wears: the tile's number when newer images are all there is to say. */
+export const updatesBadge = (estate: Estate): ViewBadge | undefined => badgeOf({ news: newsIn(estate).filter((incident) => incident.tone === `info`) });
+
+/** What a computer wears, over the stacks of it that are listed: all of them in the index and on its own page. */
+export const machineBadge = ({ machine, stacks, resting }: MachineView): ViewBadge | undefined =>
+    badgeOf({
+        news: [...machine.news, ...[...stacks, ...resting].flatMap((part) => part.news)],
+        away: machine.away ? [machine.name] : [],
+        deploying: stacks.filter((part) => part.deploying).length,
+    });
+
+/** A computer with all it runs. */
+export const wholeOf = (machine: MachinePart): MachineView => ({ machine, stacks: machine.stacks, resting: machine.resting });
+
+/** The worst thing on a computer, its own needs and its stacks' together: the mark before its name in the index. */
 export const machineTone = (machine: MachinePart): NeedTone | undefined => {
     const tones = [...machine.needs.map((need) => need.tone), ...machine.stacks.map((part) => part.tone)];
     return tones.includes(`danger`) ? `danger` : tones.includes(`warning`) ? `warning` : undefined;
 };
 
-/**
- * What the index says under a computer's name when there is no running stack to name there: why it cannot be read, that
- * everything on it is stopped, or that it runs none.
- */
-export const placeWords = (machine: MachinePart): string | undefined => {
-    if (machine.reading) {
-        return `Reading its stacks`;
-    }
-    if (!machine.reachable) {
-        return /not connected|offline/iu.test(machine.reason ?? ``) ? `Offline` : `Can't be read`;
-    }
-    if (machine.stacks.length > 0) {
-        return undefined;
-    }
-    return machine.resting.length > 0 ? `${machine.resting.length} stopped` : `No stacks`;
-};
+/** A computer that does not answer, in the index's word or two; one that does has its room there instead. */
+export const awayWords = (machine: MachinePart): string | undefined =>
+    machine.reading || machine.reachable ? undefined : /not connected|offline/iu.test(machine.reason ?? ``) ? `Offline` : `Can't be read`;
 
 /** A computer as a scope lists it: which of its stacks, and which of those stay folded. */
 export interface MachineView {
@@ -524,23 +594,26 @@ export const viewOf = (estate: Estate, scope: Scope, query: string): MachineView
             .map((machine) => ({ machine, stacks: [...machine.stacks, ...machine.resting].filter((part) => matches(part, machine.name, query)), resting: [] }))
             .filter((view) => view.stacks.length > 0);
     }
-    const whole = (machine: MachinePart): MachineView => ({ machine, stacks: machine.stacks, resting: machine.resting });
     switch (scope.kind) {
         case `needs`:
             return estate.machines
                 .map((machine) => ({ machine, stacks: machine.stacks.filter((part) => part.tone !== undefined), resting: [] }))
                 .filter((view) => view.stacks.length > 0 || view.machine.needs.length > 0);
+        case `updates`:
+            return estate.machines
+                .map((machine) => ({ machine, stacks: [...machine.stacks, ...machine.resting].filter(updatable), resting: [] }))
+                .filter((view) => view.stacks.length > 0);
         case `stopped`:
             return estate.machines
                 .map((machine) => ({ machine, stacks: [...machine.stacks, ...machine.resting].filter((part) => part.state === `stopped`), resting: [] }))
                 .filter((view) => view.stacks.length > 0);
         case `computer`:
-            return estate.machines.filter((machine) => machine.key === scope.key).map(whole);
+            return estate.machines.filter((machine) => machine.key === scope.key).map(wholeOf);
         case `repo`:
             return [];
         default:
             // A computer with nothing on it and nothing wrong with it is in the index; here it would be an empty box.
-            return estate.machines.filter((machine) => carrying(machine) || machine.needs.length > 0).map(whole);
+            return estate.machines.filter((machine) => carrying(machine) || machine.needs.length > 0).map(wholeOf);
     }
 };
 
@@ -551,12 +624,12 @@ export const INSPECTOR_TABS: readonly InspectorTab[] = [`logs`, `files`, `config
 export const tabOf = (value: string | undefined): InspectorTab => INSPECTOR_TABS.find((tab) => tab === value) ?? `logs`;
 
 const REPO = `repo:`;
-/** `?show=`: `needs`, `stopped`, `repo:<repository>`, else a computer's key (`device:z440`); absent is everything. */
+/** `?show=`: `needs`, `updates`, `stopped`, `repo:<repository>`, else a computer's key (`device:z440`); absent is everything. */
 export const scopeOf = (value: string | undefined): Scope => {
     if (value === undefined || value === ``) {
         return ALL;
     }
-    if (value === `needs` || value === `stopped`) {
+    if (value === `needs` || value === `updates` || value === `stopped`) {
         return { kind: value };
     }
     return value.startsWith(REPO) ? { kind: `repo`, repo: value.slice(REPO.length) } : { kind: `computer`, key: value };

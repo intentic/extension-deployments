@@ -1,7 +1,9 @@
 import { connectionRoutes, type DeployOverviewResponse, DeploySeenResponseSchema, deviceOf, isDeviceConnection } from "./contract";
 import type { ViewBadge } from "@intentic/extension-api";
-import { sandboxPoll, sandboxValue } from "@intentic/extension-api";
-import { type Incident, incidents, incidentTooltip, topTier, unseenIncidents } from "./incidents";
+import { sandboxPoll, sandboxRef, sandboxValue } from "@intentic/extension-api";
+import { toRaw } from "vue";
+import { badgeOf } from "./badge";
+import { type Incident, newsOf, topTier } from "./incidents";
 import { host } from "./host";
 import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
 
@@ -43,6 +45,16 @@ export { startDeployAttention };
 /** Each connection's last known board, as the badge read it. Reactive. */
 export const deployBoards = (): ReadonlyMap<string, DeployOverviewResponse> => boards.value;
 
+interface Read {
+    readonly connection: string;
+    readonly board: DeployOverviewResponse | undefined;
+}
+
+/** What the open page has just read, so the tile and the page never show two different numbers. */
+export const tellBoards = (reads: readonly Read[]): void => {
+    boards.value = new Map([...boards.value, ...reads.flatMap(({ connection, board }) => (board === undefined ? [] : [[connection, board] as const]))]);
+};
+
 // Called from detect(), the host's per-facts-poll callback; the only place that knows which Komodo capabilities are
 // connected.
 export const watchConnections = (capabilities: readonly string[]): void => {
@@ -62,74 +74,104 @@ const unreachableName = (connection: string): string => {
     return watched.value.filter((watchedConnection) => !isDeviceConnection(watchedConnection)).length > 1 ? `Komodo ${connection}` : `Komodo`;
 };
 
+// ---- when the reader last looked --------------------------------------------------------------------------------------
+
+// The marks this browser has stamped, over what a board says: a board read before a stamp still carries the older mark.
+const stamps = sandboxRef<ReadonlyMap<string, number>>(() => new Map());
+
+/** The page while it is open: each connection's mark as it was when the reader arrived. */
+interface Visit {
+    readonly seen: ReadonlyMap<string, number | undefined>;
+}
+const visit = sandboxRef<Visit | undefined>(() => undefined);
+
+/**
+ * When the reader last looked at a connection. While the page is open that is their last visit, not this one: arriving
+ * used to clear the badge on the spot, so the number somebody had just followed was gone before the page could show them
+ * what it counted. Reactive.
+ */
+export const seenOf = (connection: string, board: DeployOverviewResponse): number | undefined => {
+    if (visit.value?.seen.has(connection) === true) {
+        return visit.value.seen.get(connection);
+    }
+    const stamped = stamps.value.get(connection);
+    return stamped === undefined ? board.seenAt : Math.max(stamped, board.seenAt ?? 0);
+};
+
+// Stamps the read state daemon-side, so another browser's badge clears too, and here at once instead of at the next poll.
+const markSeen = async (connection: string): Promise<void> => {
+    try {
+        const api = host();
+        if (!api.sandbox.reachable()) {
+            return;
+        }
+        const { seenAt } = DeploySeenResponseSchema.parse(await api.backend.json(`${connectionRoutes(connection)}/seen`, { method: `POST` }));
+        stamps.value = new Map(stamps.value).set(connection, seenAt);
+    } catch {
+        // Best-effort: a failed write only means the badge returns on the next poll.
+    }
+};
+
+/**
+ * The page opened on these boards. Everything on them is stamped as seen, and what was new stays marked, on the rail and on
+ * the page alike, until the returned function ends the visit. That stamps once more: what broke while the page was open
+ * was on it. A second page opened beside the first shares its visit.
+ */
+export const startVisit = (reads: readonly Read[]): (() => void) => {
+    if (visit.value !== undefined) {
+        return () => undefined;
+    }
+    const mine: Visit = { seen: new Map(reads.flatMap(({ connection, board }) => (board === undefined ? [] : [[connection, seenOf(connection, board)] as const]))) };
+    const stamp = async (): Promise<unknown> => Promise.all(reads.map(async ({ connection }) => markSeen(connection)));
+    visit.value = mine;
+    void stamp();
+    // A sandbox switched meanwhile has emptied the visit, and its connections are not this one's to stamp.
+    const open = (): boolean => toRaw(visit.value) === mine;
+    return () => {
+        if (open()) {
+            void stamp().finally(() => {
+                if (open()) {
+                    visit.value = undefined;
+                }
+            });
+        }
+    };
+};
+
+// ---- the tile ---------------------------------------------------------------------------------------------------------
+
 // The one tile's badge over every connected Komodo. Still one number of one tier: the worst tier unseen anywhere, counted
 // across connections, so two estates' outages add up while an update on staging never inflates production's "down".
 // With several connections the tooltip names which one, since the view it opens lists them all.
 export const deploymentsBadge = (): ViewBadge | undefined => {
     const connections = watched.value;
-    const several = connections.length > 1;
-    const named = (capability: string, text: string): string => (several ? `${capability}: ${text}` : text);
-    const unseen: { readonly capability: string; readonly incident: Incident }[] = [];
-    const unreachable: string[] = [];
+    const news: { readonly capability: string; readonly incident: Incident }[] = [];
+    const away: string[] = [];
     let deploying = 0;
     for (const capability of connections) {
         const board = boards.value.get(capability);
         if (board === undefined) {
             continue;
         }
+        const seenAt = seenOf(capability, board);
         if (!board.reachable) {
-            // A `warning` mark below, never `danger`: a network blip reading as "production is down" would burn the rail's
-            // one truly urgent colour. Seen-gated, so it stops once the view has been opened. Nothing is said to be
-            // deploying either: the last known board is a memory, and a deploy it remembers may well be over.
-            if (board.seenAt === undefined) {
-                unreachable.push(capability);
+            // Seen-gated, so it stops once the view has been opened. Nothing is said to be deploying either: the last known
+            // board is a memory, and a deploy it remembers may well be over.
+            if (seenAt === undefined) {
+                away.push(unreachableName(capability));
             }
             continue;
         }
         // `deploying` alone: Komodo's `running` is a container that is UP, the resting state of a healthy board, and a
-        // mark lit by that would never go out. Not seen-gated, since it clears itself when the deploy lands, and kept
-        // beside an incident: "the fix is already going out" is what the reader of a red board wants to know.
+        // mark lit by that would never go out. Not seen-gated, since it clears itself when the deploy lands.
         deploying += board.resources.filter((resource) => resource.state === `deploying`).length;
-        for (const incident of unseenIncidents(incidents(board.alerts), board.seenAt)) {
-            unseen.push({ capability, incident });
-        }
+        news.push(...newsOf(board.alerts, seenAt).map((incident) => ({ capability, incident })));
     }
-    const running = deploying === 0 ? undefined : `${deploying} deploying`;
-    const top = new Set(topTier(unseen.map((entry) => entry.incident)));
-    const shown = unseen.filter((entry) => top.has(entry.incident));
-    if (shown.length === 0) {
-        if (unreachable.length > 0) {
-            return { mark: `exclamation-circle`, tone: `warning`, tooltip: `can't reach ${unreachable.map(unreachableName).join(`, `)}` };
-        }
-        return running === undefined ? undefined : { running };
+    const badge = badgeOf({ news: news.map((entry) => entry.incident), away, deploying });
+    if (badge?.count === undefined || connections.length < 2) {
+        return badge;
     }
-    const owners = [...new Set(shown.map((entry) => entry.capability))];
-    const [owner] = owners;
-    const tooltip = incidentTooltip(shown.map((entry) => entry.incident));
-    return {
-        count: shown.length,
-        tone: shown[0]?.incident.tone ?? `info`,
-        tooltip: owners.length === 1 && owner !== undefined ? named(owner, tooltip) : `${tooltip} on ${owners.join(`, `)}`,
-        ...(running === undefined ? {} : { running }),
-    };
-};
-
-// Stamps read state daemon-side and folds the answer into the local board, so the badge clears immediately instead of
-// at the next poll.
-export const markDeploymentsSeen = async (capability: string): Promise<void> => {
-    try {
-        const api = host();
-        if (!api.sandbox.reachable()) {
-            return;
-        }
-        const { seenAt } = DeploySeenResponseSchema.parse(
-            await api.backend.json(`${connectionRoutes(capability)}/seen`, { method: `POST` }),
-        );
-        const board = boards.value.get(capability);
-        if (board !== undefined) {
-            boards.value = new Map(boards.value).set(capability, { ...board, seenAt });
-        }
-    } catch {
-        // Best-effort: a failed write only means the badge returns on the next poll.
-    }
+    const top = new Set(topTier(news.map((entry) => entry.incident)));
+    const owners = [...new Set(news.filter((entry) => top.has(entry.incident)).map(({ capability }) => (isDeviceConnection(capability) ? deviceOf(capability) : capability)))];
+    return { ...badge, tooltip: owners.length === 1 ? `${owners[0]}: ${badge.tooltip}` : `${badge.tooltip} on ${owners.join(`, `)}` };
 };

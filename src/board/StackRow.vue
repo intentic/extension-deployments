@@ -2,13 +2,14 @@
      postgres" before anything else does), then which commit and since when at the row's end. The eye stays in one place:
      until 2026-12-25 the services and the image stood in columns of their own across the page, cut short where there was
      room and gone where there was not, each service behind a second green dot. What is wrong leads, in full, with the
-     reason it was given: said once, here. One press opens the stack. -->
+     reason it was given: said once, here. What the badge that led here counted is marked on it: a breakage "New", a newer
+     image in its own words. One press opens the stack. -->
 <script setup lang="ts">
-import { formatElapsed, formatTimestamp, Icon, Row, timeAgo, toneInk } from "@intentic/extension-ui";
+import { formatElapsed, formatTimestamp, Icon, Row, StatusBadge, timeAgo, toneInk } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { DeployService } from "../contract";
 import { shortCommit } from "../environments";
-import { inTrouble, type Problem, type StackPart } from "../estate";
+import { brokeSince, inTrouble, type Problem, type StackPart, updatable } from "../estate";
 import { imageLabel } from "../stateVisual";
 import { stackMark } from "./marks";
 import StateMark from "./StateMark.vue";
@@ -29,7 +30,8 @@ const image = computed(() => {
     return full === undefined || full === `` ? undefined : imageLabel(full);
 });
 const named = computed(() => (only.value !== undefined && (only.value.name === part.name || image.value?.startsWith(only.value.name) === true) ? [] : services.value));
-const updateAvailable = computed(() => part.resource?.updateAvailable === true);
+const broke = computed(() => brokeSince(part));
+const newImage = computed(() => part.news.some((incident) => incident.tone === `info`));
 
 // An age in its largest unit ("8h", "19d"): rows are compared, and "1d 21h" beside "8h 34m" has to be worked out.
 const HOUR = 3600;
@@ -66,7 +68,9 @@ const wordsOf = (problem: Problem): string => (problem.at === undefined ? proble
             <span class="flex min-w-0 items-baseline gap-2">
                 <span class="min-w-0 truncate text-content" v-tooltip.overflow="part.name">{{ part.name }}</span>
                 <Icon v-if="agent" name="sparkles" class="shrink-0 text-2xs text-primary-500" v-tooltip.top="`An agent is on it`" aria-label="An agent is on it" />
-                <span v-if="updateAvailable" class="shrink-0 text-2xs font-normal" :class="toneInk(`info`)">newer image</span>
+                <StatusBadge v-if="broke" class="shrink-0" :variant="part.tone ?? `warning`" loud size="xs" label="New" />
+                <!-- Not seen yet, it wears the ink of the chip that counted it. -->
+                <StatusBadge v-if="updatable(part)" class="shrink-0" :variant="newImage && !broke ? `primary` : `info`" :loud="newImage && !broke" size="xs" label="Newer image" />
             </span>
         </template>
         <template v-if="part.problems.length > 0 || named.length > 0 || image" #description>

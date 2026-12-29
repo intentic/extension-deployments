@@ -1,32 +1,31 @@
-<!-- ONE COMPUTER'S PAGE, HEADED: its name, what stands on it in a line, then the room it has left as figures to read from
-     across the desk, each over a bar of it, in columns as wide as the list under them. -->
+<!-- ONE COMPUTER'S PAGE, HEADED: its name with the chip that led here (badge.ts), the ways on from it, then the room it has
+     left as figures to read from across the desk, each over a bar of it, in columns as wide as the list under them. How many
+     run, need somebody or are stopped is the list's to show, right under it, and was said here too until 2026-12-29. -->
 <script setup lang="ts">
+import type { ViewBadge } from "@intentic/extension-api";
 import { Icon, toneInk } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { MachinePart } from "../estate";
 import { roomOf } from "../room";
 import { sandboxNote } from "../sandboxNote";
+import BadgeChip from "./BadgeChip.vue";
 import { freeFigure, roomFill, roomTrack, roomWidth, totalFigure } from "./roomWords";
 
-const { machine } = defineProps<{ machine: MachinePart }>();
+const { machine, badge } = defineProps<{ machine: MachinePart; badge: ViewBadge | undefined }>();
 const emit = defineEmits<{ devices: [] }>();
 
 const rooms = computed(() => roomOf(machine.server));
-const running = computed(() => machine.stacks.filter((part) => part.state === `running` || part.state === `deploying`).length);
-const troubled = computed(() => machine.stacks.filter((part) => part.tone !== undefined).length);
 const sandboxes = computed(() => machine.sandboxes?.length ?? 0);
 </script>
 
 <template>
     <header class="flex min-w-0 flex-col gap-5">
         <div class="flex min-w-0 flex-col gap-0.5">
-            <h2 class="min-w-0 truncate text-lg font-semibold text-content">{{ machine.name }}</h2>
-            <p class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-                <span v-if="troubled > 0" :class="toneInk(machine.stacks.some((part) => part.tone === `danger`) ? `danger` : `warning`)">
-                    {{ troubled }} {{ troubled === 1 ? `needs` : `need` }} attention
-                </span>
-                <span v-if="running > 0">{{ running }} running</span>
-                <span v-if="machine.resting.length > 0">{{ machine.resting.length }} stopped</span>
+            <div class="flex min-w-0 items-center gap-2.5">
+                <h2 class="min-w-0 truncate text-lg font-semibold text-content">{{ machine.name }}</h2>
+                <BadgeChip :badge="badge" />
+            </div>
+            <p v-if="sandboxes > 0 || machine.url" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
                 <button
                     v-if="sandboxes > 0"
                     type="button"

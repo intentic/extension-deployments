@@ -1,6 +1,6 @@
 import type { DeployAlert } from "./contract";
 import { describe, expect, it } from "vitest";
-import { incidents, incidentTone, incidentTooltip, topTier, unseenIncidents } from "./incidents";
+import { incidents, incidentTone, incidentTooltip, newsOf, topTier, unseenIncidents } from "./incidents";
 
 const alert = (over: Partial<DeployAlert>): DeployAlert => ({
     id: `a`,
@@ -129,5 +129,18 @@ describe(`incidentTooltip`, () => {
         const updatesTooltip = incidentTooltip(updates);
         expect(updatesTooltip).toContain(String(updates.length));
         expect(updatesTooltip).not.toBe(brokenTooltip);
+    });
+});
+
+describe(`newsOf`, () => {
+    it(`counts one stack once, however many of its services alerted, by its newest`, () => {
+        const update = (id: string, ts: number, resource = `shop`) => alert({ id, ts, resource, type: `StackImageUpdateAvailable` });
+        expect(newsOf([update(`web`, 3), update(`api`, 5), update(`db`, 4), update(`blog`, 2, `blog`)], undefined).map((incident) => incident.alert.id)).toEqual([`api`, `blog`]);
+    });
+
+    it(`keeps two different troubles of one server apart`, () => {
+        const full = [alert({ id: `d`, type: `ServerDisk`, resource: `prod-1` }), alert({ id: `m`, type: `ServerMem`, resource: `prod-1` })];
+        expect(newsOf(full, undefined)).toHaveLength(2);
+        expect(newsOf(full, 1_000)).toEqual([]);
     });
 });

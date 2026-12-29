@@ -1,13 +1,14 @@
 <!-- ONE COMPUTER (or one of a Komodo's servers) and its stacks, worst first. Among others its name heads the list, with the
-     room it has left at the end of that line, and leads to the computer on its own; there MachineHead has the page's
-     words and figures. Why it cannot be read, or what an alert says of it, leads the rows. The stacks stopped on purpose
-     fold into the last one, which names them. -->
+     chip its row of the index wears right by it (badge.ts) and the room it has left at the end of that line, and leads to
+     the computer on its own; there MachineHead has the page's words and figures. Why it cannot be read, or what an alert
+     says of it, leads the rows. The stacks stopped on purpose fold into the last one, which names them. -->
 <script setup lang="ts">
-import { Button, formatPercent, Icon, Row, RowGroup, RowNote } from "@intentic/extension-ui";
+import { Button, formatPercent, Icon, Row, RowGroup, RowNote, StatusBadge } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
-import type { MachineNeed, MachineView, StackPart } from "../estate";
+import { machineBadge, type MachineNeed, type MachineView, type StackPart } from "../estate";
 import { roomOf } from "../room";
 import { sandboxNote } from "../sandboxNote";
+import BadgeChip from "./BadgeChip.vue";
 import MachineHead from "./MachineHead.vue";
 import type { MarkLook } from "./marks";
 import RoomLine from "./RoomLine.vue";
@@ -24,6 +25,7 @@ const { view, agents, alone } = defineProps<{
 const emit = defineEmits<{ open: [part: StackPart]; retry: []; devices: []; show: [] }>();
 
 const machine = computed(() => view.machine);
+const badge = computed(() => machineBadge(view));
 const showResting = ref(false);
 const restingNames = computed(() => view.resting.map((part) => part.name).join(`, `));
 const RESTING: MarkLook = { kind: `off`, word: `stopped` };
@@ -39,12 +41,13 @@ const retryable = computed(() => !machine.value.connection.startsWith(`unplaced:
 
 <template>
     <div class="@container flex min-w-0 flex-col gap-6">
-        <MachineHead v-if="alone" :machine="machine" @devices="emit(`devices`)" />
+        <MachineHead v-if="alone" :machine="machine" :badge="badge" @devices="emit(`devices`)" />
         <RowGroup class="min-w-0" :aria-label="machine.name">
             <template v-if="!alone" #label>
                 <button type="button" class="text-content hover:underline" @click="emit(`show`)">{{ machine.name }}</button>
             </template>
             <template v-if="!alone" #info>
+                <BadgeChip :badge="badge" />
                 <button v-if="sandboxes > 0" type="button" class="text-2xs text-subtle hover:text-content hover:underline" v-tooltip.top="sandboxNote(machine.name, machine.sandboxes)" @click="emit(`devices`)">
                     {{ sandboxes }} {{ sandboxes === 1 ? `sandbox` : `sandboxes` }}
                 </button>
@@ -68,6 +71,7 @@ const retryable = computed(() => !machine.value.connection.startsWith(`unplaced:
             <RowNote v-for="note in notes" :key="note.words" icon="exclamation-circle" :tone="note.tone">
                 <span class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     <span class="min-w-0 wrap-anywhere">{{ note.words }}</span>
+                    <StatusBadge v-if="note.kind === `alert` && note.isNew" :variant="note.tone" loud size="xs" label="New" />
                     <Button v-if="note.kind === `unreachable` && retryable" label="Try again" size="small" tier="quiet" @click="emit(`retry`)" />
                 </span>
             </RowNote>
@@ -77,7 +81,7 @@ const retryable = computed(() => !machine.value.connection.startsWith(`unplaced:
             <Row v-if="view.resting.length > 0" as="button" :aria-expanded="showResting" @click="showResting = !showResting">
                 <template #lead="{ mark }"><StateMark :look="RESTING" :mark="mark" /></template>
                 <template #title>
-                    <span class="text-muted">{{ view.resting.length }} stopped</span>
+                    <span class="text-muted">Stopped</span>
                 </template>
                 <template v-if="!showResting" #description>
                     <span class="block truncate text-subtle" v-tooltip.overflow="restingNames">{{ restingNames }}</span>

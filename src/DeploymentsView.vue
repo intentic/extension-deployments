@@ -16,7 +16,7 @@ import {
     useNow,
 } from "@intentic/extension-ui";
 import { computed, onScopeDispose, ref, watch } from "vue";
-import { markDeploymentsSeen } from "./attention";
+import { seenOf, startVisit, tellBoards } from "./attention";
 import ChangeFeed from "./board/ChangeFeed.vue";
 import EstateRail from "./board/EstateRail.vue";
 import MachineGroup from "./board/MachineGroup.vue";
@@ -34,8 +34,9 @@ import { isPressing, press, type Press, pressFailure, watchPresses } from "./pre
 import { useEnvironments } from "./useEnvironments";
 import { actOn, deployRepo, linkRepo, useEstateBoards, useRecordsWithin } from "./useEstate";
 
-// THE ESTATE, BESIDE ITS INDEX (estate.ts has the why, 2026-12-22). The index names every computer and pipeline and says
-// where something is wrong; it narrows the page and never gates it, so the page opens on everything:
+// THE ESTATE, BESIDE ITS INDEX (estate.ts has the why, 2026-12-22). The index names every computer and pipeline and carries
+// the rail tile's badge on to where it comes from (badge.ts); it narrows the page and never gates it, so the page opens on
+// everything:
 // 1. every computer as a list of its stacks, worst first, each problem under its stack in full
 // 2. what changed, in words, beside the list where there is room and under it where there is not
 // A row opens its stack in the inspector, in the list's place, while the index stays where it was: the ones beside it on
@@ -59,6 +60,7 @@ const estate = computed(() =>
         environments: environmentList.value,
         manifestErrors: environments.overview.value?.manifestErrors ?? [],
         inProject: (repo) => api.workspace.inProject(repo),
+        seenOf,
     }),
 );
 const readOf = (connection: string): BoardRead | undefined => boards.reads.value.find((read) => read.connection === connection);
@@ -77,7 +79,7 @@ const scope = computed<Scope>(() => {
     // A computer or repository that is gone (unpaired, its manifest removed) reads as everything, not as an empty page.
     const gone =
         (asked.kind === `computer` && boards.loaded.value.state === `ready` && !estate.value.machines.some((machine) => machine.key === asked.key)) ||
-        (asked.kind === `repo` && environments.loaded.value.state === `ready` && !repos.value.some(({ repo }) => repo === asked.repo));
+        (asked.kind === `repo` && environments.loaded.value.state === `ready` && !repos.value.includes(asked.repo));
     return gone ? { kind: `all` } : asked;
 });
 const setScope = (next: Scope): void => {
@@ -100,13 +102,9 @@ const opened = computed(() => estate.value.stacks.find((part) => part.key === op
 const openedMachine = computed(() => estate.value.machines.find((machine) => machine.key === opened.value?.machine));
 
 // The repositories that declare stacks, a pipeline each in the index.
-const repos = computed(() => {
-    const counts = new Map<string, number>();
-    for (const environment of environmentList.value.filter((candidate) => api.workspace.inProject(candidate.repo))) {
-        counts.set(environment.repo, (counts.get(environment.repo) ?? 0) + 1);
-    }
-    return [...counts].map(([repo, stacks]) => ({ repo, stacks })).toSorted((a, b) => a.repo.localeCompare(b.repo));
-});
+const repos = computed(() =>
+    [...new Set(environmentList.value.map((environment) => environment.repo).filter((repo) => api.workspace.inProject(repo)))].toSorted((a, b) => a.localeCompare(b)),
+);
 
 // Esc closes the open stack, unless it was meant for something else: a field being typed in, a dialog or menu that took
 // it first, anything outside this view that holds the focus. Read on the view's own document, which in a popped-out
@@ -153,22 +151,22 @@ watch(
 
 // ---- seen ---------------------------------------------------------------------------------------------------------
 
-// When the reader last looked, as the changes mark it: the oldest mark among the boards, read before this open moves it.
+// Opening the estate is reading every connection on it, so the first full read starts the visit and leaving ends it: until
+// then the rail's badge and what it counted here both stand (attention.ts). When the reader last looked, as the changes mark
+// it, is the oldest mark among the boards, read before the visit moves it.
 const lastLooked = ref<number | undefined>(undefined);
-const marked = ref(false);
+let endVisit: (() => void) | undefined;
+onScopeDispose(() => endVisit?.());
 watch(
     () => boards.reads.value,
     (reads) => {
-        if (marked.value || reads.length === 0 || reads.some((read) => read.board === undefined && read.failed === undefined)) {
+        tellBoards(reads);
+        if (endVisit !== undefined || reads.length === 0 || reads.some((read) => read.board === undefined && read.failed === undefined)) {
             return;
         }
-        marked.value = true;
-        const seen = reads.flatMap((read) => (read.board?.seenAt === undefined ? [] : [read.board.seenAt]));
+        const seen = reads.flatMap(({ connection, board }) => (board === undefined ? [] : [seenOf(connection, board)])).filter((at) => at !== undefined);
         lastLooked.value = seen.length === 0 ? undefined : Math.min(...seen);
-        // Opening the estate is reading every connection on it.
-        for (const read of reads) {
-            void markDeploymentsSeen(read.connection);
-        }
+        endVisit = startVisit(reads);
     },
     { immediate: true },
 );
@@ -211,11 +209,16 @@ const openFound = (): void => {
         openPart(first);
     }
 };
+const NOTHING: Readonly<Partial<Record<Scope[`kind`], string>>> = {
+    needs: `Nothing needs attention.`,
+    updates: `Every stack runs the newest of its images.`,
+    stopped: `Nothing is stopped.`,
+};
 const emptyWords = computed(() => {
     if (search.value.trim() !== ``) {
         return `No stack, service or commit matches “${search.value.trim()}”.`;
     }
-    return scope.value.kind === `needs` ? `Nothing needs attention.` : scope.value.kind === `stopped` ? `Nothing is stopped.` : undefined;
+    return NOTHING[scope.value.kind];
 });
 
 // ---- what changed ---------------------------------------------------------------------------------------------------
