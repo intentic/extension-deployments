@@ -63,9 +63,9 @@ test("records and presses land newest first, each saying what, where and who", (
     expect(list.map(({ stack, kind, what, by, detail }) => ({ stack, kind, what, by, detail }))).toEqual([
         { stack: `blog`, kind: `pressed`, what: `Restarted`, by: `agent`, detail: undefined },
         { stack: `wiki`, kind: `failed`, what: `Update failed`, by: `person`, detail: `no space left on device` },
-        { stack: `shop`, kind: `deployed`, what: `Deployed abcdef12`, by: `ci`, detail: undefined },
+        { stack: `shop`, kind: `deployed`, what: `Deployed`, by: `ci`, detail: undefined },
     ]);
-    expect(list[2]?.connection).toBe(`device:z440`);
+    expect(list[2]).toMatchObject({ connection: `device:z440`, commit: `abcdef12` });
 });
 
 test("a CI retrying a broken deploy is one line, and does not swallow another stack's or a later day's", () => {
@@ -76,8 +76,8 @@ test("a CI retrying a broken deploy is one line, and does not swallow another st
     });
     expect(list.map(({ stack, what, times, detail }) => [stack, what, times, detail])).toEqual([
         [`shop`, `2 deploys failed`, 2, `newest`],
-        [`blog`, `Deploy of abcdef12 failed`, 1, `other`],
-        [`shop`, `Deploy of abcdef12 failed`, 1, `yesterday`],
+        [`blog`, `Deploy failed`, 1, `other`],
+        [`shop`, `Deploy failed`, 1, `yesterday`],
     ]);
 });
 

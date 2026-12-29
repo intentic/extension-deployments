@@ -47,10 +47,3 @@ export const roomOf = (server: DeployServer | undefined): readonly Room[] =>
 
 /** What stays taken, which is what "does it fit" turns on: a CPU is busy one second and idle the next. */
 export const lasting = (rooms: readonly Room[]): readonly Room[] => rooms.filter((each) => each.key !== `cpu`);
-
-/**
- * The figure that stands for the computer where there is space for one: a full disk whatever the memory reads, since that
- * is the one that breaks things, else whichever has the least left.
- */
-export const tightest = (rooms: readonly Room[]): Room | undefined =>
-    rooms.toSorted((a, b) => Number(b.tone === `danger`) - Number(a.tone === `danger`) || a.left - b.left)[0];

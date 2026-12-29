@@ -13,9 +13,11 @@ import {
     matches,
     needsBadge,
     scopeOf,
+    filterOf,
+    filtersAt,
+    machinesAt,
     serviceState,
     showOf,
-    standingOf,
     statusWords,
     tabOf,
     updatesBadge,
@@ -259,29 +261,39 @@ test("a nearly full disk and a computer that cannot be read are needs of their o
         [`marta`, []],
         [`komodo`, [`unreachable`]],
     ]);
-    expect(standingOf(estate)).toEqual({ worst: `danger`, updates: false, stopped: true });
+    expect(filtersAt(estate.machines)).toEqual({ updates: false, stopped: true });
 });
 
 test("what each scope lists: everything leaves out empty computers, needs keeps only what is wrong", () => {
     const estate = mixed();
-    const listed = (scope: Parameters<typeof viewOf>[1], query = ``) =>
-        viewOf(estate, scope, query).map((view) => [view.machine.name, view.stacks.map((part) => part.name), view.resting.map((part) => part.name)]);
+    const listed = (scope: Parameters<typeof viewOf>[1], filter: Parameters<typeof viewOf>[2] = `all`) =>
+        viewOf(estate, scope, filter, ``).map((view) => [view.machine.name, view.stacks.map((part) => part.name), view.resting.map((part) => part.name)]);
     expect(listed(ALL)).toEqual([
         [`z440`, [`beta`, `alpha`], [`old`]],
         [`omen`, [`cache`], []],
         [`komodo`, [], []],
     ]);
-    expect(listed({ kind: `needs` })).toEqual([
+    expect(listed(ALL, `needs`)).toEqual([
         [`z440`, [`beta`], []],
         [`omen`, [], []],
         [`komodo`, [], []],
     ]);
-    expect(listed({ kind: `stopped` })).toEqual([[`z440`, [`old`], []]]);
+    expect(listed(ALL, `stopped`)).toEqual([[`z440`, [`old`], []]]);
     expect(listed({ kind: `computer`, key: `device:marta` })).toEqual([[`marta`, [], []]]);
 });
 
+test("a filter narrows the place it is over, and a computer keeps its page when nothing on it answers", () => {
+    const estate = mixed();
+    const names = (key: string, filter: Parameters<typeof viewOf>[2]) =>
+        viewOf(estate, { kind: `computer`, key }, filter, ``).map((view) => [view.machine.name, view.stacks.map((part) => part.name)]);
+    expect(names(`device:z440`, `needs`)).toEqual([[`z440`, [`beta`]]]);
+    expect(names(`device:z440`, `stopped`)).toEqual([[`z440`, [`old`]]]);
+    expect(names(`device:marta`, `stopped`)).toEqual([[`marta`, []]]);
+    expect(filtersAt(machinesAt(estate, { kind: `computer`, key: `device:marta` }))).toEqual({ updates: false, stopped: false });
+});
+
 test("a search is over every computer, whatever the page was narrowed to, and finds stopped stacks", () => {
-    const names = viewOf(mixed(), { kind: `computer`, key: `device:omen` }, `old`).flatMap((view) => view.stacks.map((part) => part.name));
+    const names = viewOf(mixed(), { kind: `computer`, key: `device:omen` }, `needs`, `old`).flatMap((view) => view.stacks.map((part) => part.name));
     expect(names).toEqual([`old`]);
 });
 
@@ -333,10 +345,13 @@ test("the URL's words fall back to the defaults on anything else", () => {
 });
 
 test("a scope reads back from the URL as it was written", () => {
-    for (const scope of [ALL, { kind: `needs` }, { kind: `updates` }, { kind: `stopped` }, { kind: `computer`, key: `device:z440` }, { kind: `repo`, repo: `shop` }] as const) {
+    for (const scope of [ALL, { kind: `computer`, key: `device:z440` }, { kind: `repo`, repo: `shop` }] as const) {
         expect(scopeOf(showOf(scope))).toEqual(scope);
     }
     expect(showOf(ALL)).toBeUndefined();
+    expect([filterOf(undefined), filterOf(`stopped`), filterOf(`nonsense`)]).toEqual([`all`, `stopped`, `all`]);
+    // A link from when `?show=` named a filter: every computer, narrowed the way it asked.
+    expect([scopeOf(`needs`), filterOf(undefined, `needs`), filterOf(undefined, `device:z440`)]).toEqual([ALL, `needs`, `all`]);
 });
 
 test("only a computer that does not answer says so in words, and it is a point where one with trouble on it is a glyph", () => {
@@ -483,14 +498,14 @@ test("a stopped stack with news is listed, not folded away under a number that c
 });
 
 test("the updates list is every stack with a newer image, seen or not", () => {
-    const names = (estate: Estate) => viewOf(estate, { kind: `updates` }, ``).flatMap((view) => view.stacks.map((part) => part.name));
+    const names = (estate: Estate) => viewOf(estate, ALL, `updates`, ``).flatMap((view) => view.stacks.map((part) => part.name));
     expect(names(eventful())).toEqual([`blog`, `wiki`, `parked`]);
     expect(names(eventful(() => LOOKED + 9))).toEqual([`blog`, `wiki`]);
-    expect(standingOf(eventful()).updates).toBe(true);
+    expect(filtersAt(eventful().machines).updates).toBe(true);
 });
 
 test("a narrower list heads a computer with what is new among the stacks it lists", () => {
-    const [stopped] = viewOf(eventful(), { kind: `stopped` }, ``);
+    const [stopped] = viewOf(eventful(), ALL, `stopped`, ``);
     expect(stopped === undefined ? undefined : machineBadge(stopped)).toMatchObject({ count: 1, tone: `info` });
 });
 

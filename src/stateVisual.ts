@@ -34,7 +34,3 @@ export const OUTCOME_LOOK: Record<DeployOutcomeWire, StateLook> = {
     superseded: { icon: `forward`, spin: false, label: `superseded`, tone: `neutral` },
     unknown: STATE_LOOK.unknown,
 };
-
-// Repository's last segment and tag only: a stack's services share a long registry prefix that would otherwise bury
-// what differs. Full reference moves to the tooltip.
-export const imageLabel = (image: string): string => image.split(`/`).at(-1) ?? image;

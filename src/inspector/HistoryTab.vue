@@ -48,7 +48,7 @@ const moments = computed<Moment[]>(() =>
                     at: operation.startedAt,
                     tone: operation.error === undefined ? (operation.finishedAt === undefined ? `neutral` : `success`) : `danger`,
                     icon: operation.error === undefined ? `play` : `exclamation-circle`,
-                    title: operation.action === `deploy` ? `Deployed${operation.commit === undefined ? `` : ` ${shortCommit(operation.commit)}`} from here` : `${operation.action} pressed here`,
+                    title: operation.action === `deploy` ? `Deployed from here` : `${operation.action} pressed here`,
                     detail: operation.error,
                 }),
             ),
@@ -81,10 +81,10 @@ const moments = computed<Moment[]>(() =>
                             class="shrink-0"
                             :class="toneInk(OUTCOME_LOOK[record.outcome].tone)"
                         />
-                        <span class="shrink-0 font-mono text-content" v-tooltip.top="record.commit">{{ shortCommit(record.commit) }}</span>
-                        <span class="shrink-0 text-muted">{{ OUTCOME_LOOK[record.outcome].label }}</span>
+                        <span class="inline-block shrink-0 text-content first-letter:uppercase">{{ OUTCOME_LOOK[record.outcome].label }}</span>
                         <Icon v-if="agentMade(record)" name="sparkles" class="shrink-0 text-primary-500" v-tooltip.top="BY_WORDS.agent" />
-                        <span class="min-w-0 truncate text-subtle" v-tooltip.top="recordOrigin(record)">{{ recordOrigin(record) }}</span>
+                        <span class="min-w-0 truncate text-muted" v-tooltip.top="recordOrigin(record)">{{ recordOrigin(record) }}</span>
+                        <span class="shrink-0 font-mono text-2xs text-subtle" v-tooltip.top="record.commit">{{ shortCommit(record.commit) }}</span>
                         <span class="ml-auto flex shrink-0 items-center gap-2 text-subtle">
                             <span v-if="secondsOf(record)">{{ secondsOf(record) }}</span>
                             <span v-if="recordTime(record) !== undefined" v-tooltip.top="formatTimestamp(recordTime(record) ?? 0)">{{ timeAgo(recordTime(record) ?? 0, { days: true }) }}</span>

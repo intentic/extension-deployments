@@ -1,4 +1,4 @@
-<!-- ONE STACK, OPEN, in the list's place beside the index. Its name, its state and where it
+<!-- ONE STACK, OPEN, in the list's place beside the index. Its picture with its state on it, its name and where it
      runs, with the step it asks for; what stops it, in a tinted strip; a column of facts; its services with live figures;
      then what it is made of and what happened to it, a tab each: its log, the files in its containers, its definition, its
      history. Every press is held by presses.ts, so it stays busy, and its refusal stays said, across leaving and coming
@@ -21,7 +21,6 @@ import {
     Picker,
     type PickerOption,
     sandboxFaceOf,
-    SandboxMark,
     SegmentedControl,
     timeAgo,
     toneInk,
@@ -35,9 +34,12 @@ import { type InspectorTab, type MachinePart, type StackPart } from "../estate";
 import { folderLabel } from "../folder";
 import { host } from "../host";
 import { pressOf } from "../launchAgent";
-import { imageLabel, OUTCOME_LOOK, STATE_LOOK, stateInk } from "../stateVisual";
+import { imageLabel, imageWords } from "../images";
+import { OUTCOME_LOOK, STATE_LOOK, stateInk } from "../stateVisual";
 import { BY_WORDS, recordBy } from "../changes";
+import { purposeOf } from "../stackWords";
 import { useStackStats } from "../useEstate";
+import StackFace from "../board/StackFace.vue";
 import ConfigTab from "./ConfigTab.vue";
 import FilesTab from "./FilesTab.vue";
 import HistoryTab from "./HistoryTab.vue";
@@ -94,7 +96,7 @@ const resource = computed<DeployResource>(
 const stateWord = computed(() => {
     const going = environment.value?.active;
     if (going !== undefined) {
-        return going.outcome === `queued` ? `queued ${shortCommit(going.commit)}` : `deploying ${shortCommit(going.commit)}`;
+        return going.outcome === `queued` ? `queued` : `deploying`;
     }
     return look.value.label;
 });
@@ -300,6 +302,8 @@ const linkedRepo = computed(() => board?.repos.find((repo) => repo.linkedStack =
 const repoOptions = computed<PickerOption[]>(() =>
     (board?.repos ?? []).filter((repo) => api.workspace.inProject(repo.repo)).map((repo) => ({ value: repo.repo, label: repo.repo, mono: true })),
 );
+// What it is, in its manifest's words, or its product's; a count of the services listed right under it says nothing here.
+const purpose = computed(() => (environment.value?.description === undefined && part.services.length > 1 ? undefined : purposeOf(part)));
 const image = computed(() => (part.resource?.image === undefined || part.services.length > 1 ? undefined : part.resource.image));
 
 // ---- services, figures and shells ---------------------------------------------------------------------------------
@@ -357,19 +361,15 @@ const shownAgents = computed(() =>
         <!-- Name, state and place; the step it asks for on the right. -->
         <header class="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2">
             <!-- A floor under the name, so on a narrow pane the actions wrap below it instead of squeezing it to a letter. -->
-            <div class="flex min-w-60 flex-1 flex-col gap-0.5">
-                <div class="flex min-w-0 items-center gap-2">
-                    <SandboxMark v-if="part.owner" :url="part.owner.url" :size="20" />
-                    <h2 class="min-w-0 truncate text-lg font-semibold text-content">{{ part.name }}</h2>
+            <div class="flex min-w-60 flex-1 items-center gap-3">
+                <StackFace :part="part" :size="40" ground="canvas" />
+                <div class="flex min-w-0 flex-col gap-0.5">
+                    <h2 class="min-w-0 truncate text-lg leading-tight font-semibold text-content" v-tooltip.overflow="part.name">{{ part.name }}</h2>
+                    <p class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-xs text-muted">
+                        <span :class="stateInk(part.state)" class="inline-block first-letter:uppercase">{{ stateWord }}</span>
+                        <span>on {{ machine.name }}</span>
+                    </p>
                 </div>
-                <p class="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted">
-                    <span class="inline-flex items-center gap-1" :class="stateInk(part.state)">
-                        <Icon :name="look.icon" :spin="look.spin" />
-                        {{ stateWord }}
-                    </span>
-                    <span>on {{ machine.name }}</span>
-                    <span v-if="environment" class="font-mono text-subtle">{{ environment.repo }}</span>
-                </p>
             </div>
             <div class="flex shrink-0 flex-wrap items-center gap-1.5">
                 <Button
@@ -415,13 +415,21 @@ const shownAgents = computed(() =>
 
         <!-- Facts: a quiet label, a clear value. -->
         <dl class="flex min-w-0 flex-col gap-1.5 text-sm">
+            <div v-if="purpose" class="flex min-w-0 items-baseline gap-3">
+                <dt class="w-24 shrink-0 text-xs text-subtle">What it is</dt>
+                <dd class="min-w-0 text-content" v-tooltip.top="environment?.description === purpose ? undefined : environment?.description">{{ purpose }}</dd>
+            </div>
             <div v-if="current" class="flex min-w-0 items-baseline gap-3">
-                <dt class="w-24 shrink-0 text-xs text-subtle">Runs</dt>
+                <dt class="w-24 shrink-0 text-xs text-subtle">Deployed</dt>
                 <dd class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-content">
-                    <span class="font-mono" v-tooltip.top="current.commit">{{ shortCommit(current.commit) }}</span>
-                    <span v-if="ranAt !== undefined" class="text-xs text-muted">deployed {{ timeAgo(ranAt, { days: true }) }}</span>
+                    <span v-if="ranAt !== undefined">{{ timeAgo(ranAt, { days: true }) }}</span>
                     <span class="text-xs text-muted">{{ BY_WORDS[recordBy(current)] }}</span>
+                    <span class="font-mono text-2xs text-subtle" v-tooltip.top="current.commit">{{ shortCommit(current.commit) }}</span>
                 </dd>
+            </div>
+            <div v-if="environment" class="flex min-w-0 items-baseline gap-3">
+                <dt class="w-24 shrink-0 text-xs text-subtle">Repository</dt>
+                <dd class="min-w-0 truncate text-content">{{ environment.repo }}</dd>
             </div>
             <div v-if="environment" class="flex min-w-0 items-baseline gap-3">
                 <dt class="w-24 shrink-0 text-xs text-subtle">Deploys</dt>
@@ -431,7 +439,10 @@ const shownAgents = computed(() =>
             </div>
             <div v-if="image" class="flex min-w-0 items-baseline gap-3">
                 <dt class="w-24 shrink-0 text-xs text-subtle">Image</dt>
-                <dd class="min-w-0 truncate font-mono text-xs text-content" v-tooltip.top="image">{{ imageLabel(image) }}</dd>
+                <dd class="flex min-w-0 items-baseline gap-x-2 text-content" v-tooltip.top="image">
+                    <span class="truncate">{{ imageWords(image) ?? imageLabel(image) }}</span>
+                    <span v-if="imageWords(image) && imageWords(image) !== imageLabel(image)" class="truncate font-mono text-2xs text-subtle">{{ imageLabel(image) }}</span>
+                </dd>
             </div>
             <div v-if="part.resource?.folder" class="flex min-w-0 items-baseline gap-3">
                 <dt class="w-24 shrink-0 text-xs text-subtle">Folder</dt>

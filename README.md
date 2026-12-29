@@ -126,17 +126,22 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   somebody (a computer that cannot be read and a disk past 90% count too), what is new since the reader last looked and
   which part of the page wears it, what a scope or a search shows, and what the URL names. [src/changes.ts](src/changes.ts) is the list of changes: newest first, a run of
   the same thing on one stack told once, who did it, and where the reader last looked.
-  [src/room.ts](src/room.ts) is the room a computer has left: memory, disk and a Komodo's CPU as what is free, when that
-  is worth noticing, and which one stands for the computer.
+  [src/room.ts](src/room.ts) is the room a computer has left: memory, disk and a Komodo's CPU as what is free, and when that
+  is worth noticing. [src/images.ts](src/images.ts) reads an image's reference as a person would ("PostgreSQL 18.6", never its
+  digest) and knows the products worth a logo; [src/stackWords.ts](src/stackWords.ts) is what a stack's row says from that: its
+  mark, its one line and the moment at its end. Both are pure and tested.
   [src/useEstate.ts](src/useEstate.ts) reads every board at once and the stack inspector's five reads.
 - [src/board/](src/board/): what the view is drawn with. [EstateRail](src/board/EstateRail.vue) is the index beside the
-  page, a picker on a phone; a computer in it wears a [gauge](src/board/RoomGauge.vue) of its room.
+  page, a picker on a phone, and holds places only; which of a place's stacks are listed is the
+  [StateFilter](src/board/StateFilter.vue) over the list.
   [BadgeChip](src/board/BadgeChip.vue) is the rail's chip on the page. A
   [MachineGroup](src/board/MachineGroup.vue) per computer heads its rows with that room [in a line](src/board/RoomLine.vue),
-  or, on the computer's own page, [as figures](src/board/MachineHead.vue). A [StackRow](src/board/StackRow.vue) per stack
-  says under its name what is wrong and what it runs, and at its end since when. [marks.ts](src/board/marks.ts) says
-  which state a stack or a computer wears, [serviceLook.ts](src/board/serviceLook.ts) a service's. [ChangeFeed](src/board/ChangeFeed.vue) is what changed;
-  [Pipelines](src/board/Pipelines.vue) is one repository's stacks in promotion order, with Promote on the arrow.
+  or, on the computer's own page, [as figures](src/board/MachineHead.vue). A [StackRow](src/board/StackRow.vue) per stack is
+  its [face](src/board/StackFace.vue) with its [state](src/board/StateMark.vue) on the corner, its name over what is wrong or
+  else what it is, its services as [a line of marks](src/board/ServiceStrip.vue), and [since when](src/board/SinceLine.vue).
+  [marks.ts](src/board/marks.ts) says which state a stack or a computer wears, [serviceLook.ts](src/board/serviceLook.ts) a
+  service's. [ChangeFeed](src/board/ChangeFeed.vue) is what changed; [Pipelines](src/board/Pipelines.vue) is one repository's
+  newest commit and the stages it travels through, top to bottom, with Promote on the stage it would change.
 - [src/inspector/](src/inspector/): one stack, opened. [StackInspector](src/inspector/StackInspector.vue) holds its
   step, its facts and its [services](src/inspector/ServicesTable.vue) with live figures and a shell each, over four
   tabs: [Logs](src/inspector/LogsTab.vue) (lines picked for the agent, [logLines.ts](src/inspector/logLines.ts)),
@@ -249,10 +254,10 @@ where the oldest of those marks stood.
 
 **The badge leads to its stack (2026-12-29).** The tile's number stands for as long as the page is open, and clears on leaving:
 opening the page used to clear it on the spot, so the page had nothing left to show for it. In between, the same chip stands on
-the row of the index it belongs to and on the computer's heading, and the stack itself says "New". Broken things lead to Needs
-attention, newer images to Updates, a computer nobody could ask yet to itself with the tile's own mark, and a deploy turns on
-its computer. These are the only numbers in the index: until then each row counted what it holds, and none of those was the
-number that had led there. Trouble the reader has already seen is a point, never a number.
+its computer in the index and on that computer's heading, on the filter that lists it (Needs attention, or Updates for newer
+images), and the stack itself says "New". A computer nobody could ask yet wears the tile's own mark, and a deploy turns on its
+computer. These are the only numbers in the index: until then each row counted what it holds, and none of those was the
+number that had led there. Trouble the reader has already seen is a mark, never a number.
 
 **An index beside a list (2026-12-22).** Until then the page was a map: a plate per stack, its edge a bar cut one
 segment per service, over a tape of dots. Most of its ink was unnamed green meaning "fine", a failure was said four
@@ -261,15 +266,25 @@ different rail. Now the index stays where it is, whatever is open. It narrows th
 every computer, one with a broken stack first, and does not reopen where it was left, since a page asked "is anything broken?"
 would then answer for one computer. Only the disk turns red: memory and CPU run high on a computer that is simply working.
 
-**A computer in the index is one line (2026-12-25).** Its state, its name and its room, drawn as the model picker draws an
-account's allowance: memory over disk, each bar as long as what is left, and the share left of the tighter one (a full disk
-before anything) once it is running out. Its stacks are the page's to list: they stood under it by name until 2026-12-29,
-and an open stack now lights its computer instead of unfolding there. Room is said as what is free everywhere, by
-the bar and by the figure: a bar of what was used beside a figure of what was free had to be worked out.
+**The index holds places and says only exceptions (2026-12-29).** All stacks, each computer by its system's own mark, each
+pipeline. A computer adds words when something is off: Offline, Disk low. Until then the filters stood among the places, so
+nobody could ask what needs attention on one computer, and every computer wore two hairline bars and a percentage nobody
+could name. Its stacks are the page's to list: an open one lights its computer instead of unfolding there. Room is said as
+what is free everywhere, by the bar and by the figure: a bar of what was used beside a figure of what was free had to be
+worked out.
 
-**The view's addresses.** `?show=` narrows the page to `needs`, `updates`, `stopped`, one computer (its connection, or
-`<komodo>#<server>`) or one repository's pipeline (`repo:<repo>`); without it, or naming something gone, the page shows
-everything. `?open=<connection>/<stack id>` opens a stack in the inspector, in the list's place, with `&service=` and `&tab=`
+**A row is read by its mark and its name (2026-12-29).** The state is a small mark on the corner of the stack's logo or
+glyph: as a dot of its own it opened every line, and most of them said "fine". Nothing on a list is a hash. A digest, a
+commit and a full image reference identify and do not describe, so they stand on a hover card, or small in the open stack.
+Services are marks in a line, broken ones first, with their names on hover; as words they ran into "api, cloudflared, ingress,
+migrat…" on every row. A time stands beside the glyph of what happened then: a rocket for a deploy, a clock for running
+since, a square for stopped. The line under a name is what is wrong, else the opening of the manifest's description (up to its
+first colon or full stop), so a description is worth starting with what the stack is.
+
+**The view's addresses.** `?show=` narrows the page to one computer (its connection, or `<komodo>#<server>`) or one
+repository's pipeline (`repo:<repo>`); without it, or naming something gone, the page shows everything. `?state=` lists only
+the stacks that are `needs`, `updates` or `stopped` there; until 2026-12-29 those three were `?show=` too, and such a link
+still works. `?open=<connection>/<stack id>` opens a stack in the inspector, in the list's place, with `&service=` and `&tab=`
 (`files`, `config`, `history`; logs by default). `?window=` sets how far back the changes reach (`1h`, `7d`, `30d`; `24h`
 by default). `?lens=pipelines`, the address of every pipeline until 2026-12-22, lands on the first. A shell opens through the
 host's `api.terminal.openDevice`.

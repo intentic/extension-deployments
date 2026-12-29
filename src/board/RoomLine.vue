@@ -1,23 +1,20 @@
-<!-- A computer's room over its stacks in a list of computers: what is free, a labelled figure beside a bar of it. Every
-     part has a width of its own, so the same reading stands in the same place on every computer down the page. A phone
-     keeps the figures and drops the bars. -->
+<!-- A computer's room over its stacks in a list of computers: what is free of what lasts, in words, toned once it runs
+     short. A bar beside each figure, and the CPU of this second, stood here until 2026-12-29: at the width most people have
+     the page they wrapped into a ragged second line, and said nothing the figure had not. They are on the computer's own
+     page (MachineHead.vue); the hover card has every figure out of its total. On a phone only what runs short is said, which
+     leaves it on the name's own line. -->
 <script setup lang="ts">
 import { toneInk } from "@intentic/extension-ui";
-import type { Room } from "../room";
-import { freeFigure, roomFill, roomTip, roomTrack, roomWidth } from "./roomWords";
+import { lasting, type Room } from "../room";
+import { freeFigure, roomTip } from "./roomWords";
 
 const { name, rooms } = defineProps<{ name: string; rooms: readonly Room[] }>();
 </script>
 
 <template>
-    <span class="flex flex-wrap items-center justify-end gap-x-5 gap-y-1 text-2xs whitespace-nowrap tabular-nums text-subtle" v-tooltip.top="roomTip(name, rooms)">
-        <!-- CPU leads: only some computers report it, and the two they all do keep the line's end. -->
-        <span v-for="room in rooms" :key="room.key" class="inline-flex items-center gap-2" :class="room.key === `cpu` ? `order-first` : ``">
-            {{ room.label }}
-            <span class="hidden h-1 w-12 overflow-hidden rounded-full @md:block" :class="roomTrack(room)" aria-hidden="true">
-                <span class="block h-full rounded-full" :class="roomFill(room)" :style="{ width: roomWidth(room) }" />
-            </span>
-            <span class="w-20" :class="room.tone === undefined ? `text-muted` : toneInk(room.tone)">{{ freeFigure(room) }} free</span>
+    <span class="flex items-center gap-x-4 text-2xs whitespace-nowrap tabular-nums text-subtle" v-tooltip.top="roomTip(name, rooms)">
+        <span v-for="room in lasting(rooms)" :key="room.key" :class="room.tone === undefined ? `hidden @md:inline` : ``">
+            {{ room.label }} <span :class="room.tone === undefined ? `text-muted` : toneInk(room.tone)">{{ freeFigure(room) }} free</span>
         </span>
     </span>
 </template>

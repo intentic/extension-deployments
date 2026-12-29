@@ -1,6 +1,7 @@
-<!-- WHAT CHANGED, IN WORDS (changes.ts says why): newest first under its day, each line what happened, to which stack, who
-     did it and why it failed. A rule marks where the reader last looked, so what is new since reads without a count. A
-     line opens its stack. -->
+<!-- WHAT CHANGED, IN WORDS (changes.ts says why): newest first under its day, a line each: how it went, to which stack, what
+     happened and who did it, when, and why it failed under that. The stacks stand in a column where there is room for one,
+     and over what happened where there is not. A rule marks where the reader last looked, so what is new since reads
+     without a count. A line opens its stack. -->
 <script setup lang="ts">
 import { Button, formatClock, formatDayMonth, formatElapsed, formatTimestamp, Icon, type IconName, SegmentedControl, type Tone, toneInk } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
@@ -39,6 +40,14 @@ const saidOf = (change: Change): string =>
         .filter((part) => part !== undefined)
         .join(` `);
 
+const tipOf = (change: Change) => {
+    const place = placeOf(change);
+    return {
+        title: formatTimestamp(change.at),
+        rows: [...(place === undefined ? [] : [{ label: `On`, value: place }]), ...(change.commit === undefined ? [] : [{ label: `Commit`, value: change.commit }])],
+    };
+};
+
 const dayOf = (at: number): string => {
     const midnight = new Date().setHours(0, 0, 0, 0);
     const daysAgo = Math.ceil((midnight - at) / 86_400_000);
@@ -71,7 +80,7 @@ const days = computed<Day[]>(() => {
 </script>
 
 <template>
-    <section class="flex min-w-0 flex-col gap-3" aria-label="What changed">
+    <section class="@container flex min-w-0 flex-col gap-3" aria-label="What changed">
         <header class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
             <h2 class="text-sm font-medium text-content">What changed</h2>
             <SegmentedControl v-model="window" :options="windows" size="xs" aria-label="How far back" />
@@ -94,12 +103,14 @@ const days = computed<Day[]>(() => {
                     <Icon :name="LOOK[change.kind].icon" :spin="LOOK[change.kind].spin" class="shrink-0" :class="toneInk(LOOK[change.kind].tone)" />
                     <span class="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span class="flex min-w-0 items-baseline justify-between gap-3">
-                            <span class="min-w-0 truncate font-medium text-content" v-tooltip.top="placeOf(change)">{{ change.stack }}</span>
-                            <span class="shrink-0 text-2xs tabular-nums text-subtle" v-tooltip.top="formatTimestamp(change.at)">{{ formatClock(change.at) }}</span>
-                        </span>
-                        <span class="text-2xs text-muted">
-                            {{ saidOf(change) }}
-                            <Icon v-if="change.by === `agent`" name="sparkles" class="text-primary-500" />
+                            <span class="flex min-w-0 flex-1 flex-col gap-x-4 gap-y-0.5 @md:flex-row @md:items-baseline">
+                                <span class="min-w-0 shrink-0 truncate font-medium text-content @md:w-48">{{ change.stack }}</span>
+                                <span class="min-w-0 truncate text-muted">
+                                    {{ saidOf(change) }}
+                                    <Icon v-if="change.by === `agent`" name="sparkles" class="text-primary-500" />
+                                </span>
+                            </span>
+                            <span class="shrink-0 text-2xs tabular-nums text-subtle" v-tooltip.top="tipOf(change)">{{ formatClock(change.at) }}</span>
                         </span>
                         <span v-if="change.detail" class="line-clamp-2 text-2xs text-subtle" v-tooltip.overflow="change.detail">{{ change.detail }}</span>
                     </span>

@@ -1,37 +1,32 @@
-<!-- How a stack or a whole computer stands, as one mark, the same in the index and on the list: a quiet green dot while all
-     is well, so the marks that are glyphs are the ones to look at. Broken and waiting differ in ink, stopped (or nothing
-     to run) is an outline, a computer that does not answer an amber point, a deploy turns. A stack another sandbox
-     deployed is led by that sandbox's logo, and wears the same mark on its corner. -->
+<!-- How a stack or a computer stands, on the corner of its picture, the way a person's presence sits on their face
+     (2026-12-29, the owner: "dot indicating status as beginning of row is bad. Such dot should rather be on some icon"; until
+     then it stood alone at the head of every row, a point with nothing to belong to). All well is a quiet green point,
+     broken and waiting are a glyph in their ink, stopped is an outline, a deploy turns. Its parent is `relative`. -->
 <script setup lang="ts">
-import { Icon, SandboxMark, toneInk } from "@intentic/extension-ui";
-import type { StackPart } from "../estate";
+import { Icon, toneInk } from "@intentic/extension-ui";
 import type { MarkLook } from "./marks";
 
-const { look, mark, owner } = defineProps<{
+const { look, ground = `card` } = defineProps<{
     look: MarkLook;
-    /** The row's own lead width, so names line up whatever the mark. */
-    mark: number;
-    /** The other sandbox that deployed it (`StackPart.owner`). */
-    owner?: StackPart[`owner`];
+    /** What the picture stands on, cut out around the mark so a hollow or a pale one still reads. */
+    ground?: `card` | `canvas` | `none`;
 }>();
+
+const GROUND = { card: `bg-card`, canvas: `bg-canvas`, none: `` } as const;
 </script>
 
 <template>
-    <span class="relative flex shrink-0 items-center justify-center" :style="{ width: `${mark}px` }">
-        <SandboxMark v-if="owner" :url="owner.url" :size="mark" />
-        <!-- On the logo's corner the mark stands on a cut of the page's own ground, so a hollow or a pale one still reads. -->
-        <span
-            role="img"
-            :aria-label="look.word"
-            class="flex items-center justify-center"
-            :class="owner ? `pointer-events-none absolute -right-1 -bottom-1 size-3 rounded-full bg-card` : ``"
-        >
-            <Icon v-if="look.kind === `busy`" name="spinner" spin :class="[toneInk(`info`), owner ? `text-2xs` : `text-xs`]" />
-            <Icon v-else-if="look.kind === `danger` || look.kind === `warning`" name="exclamation-circle" :class="[toneInk(look.kind), owner ? `text-xs` : `text-sm`]" />
-            <span v-else-if="look.kind === `up`" class="size-1.5 rounded-full bg-success" />
-            <span v-else-if="look.kind === `off`" class="size-1.5 rounded-full border border-subtle" />
-            <span v-else-if="look.kind === `away`" class="size-1.5 rounded-full bg-warning" />
-            <span v-else class="size-1.5 rounded-full bg-line-strong" />
-        </span>
+    <span
+        role="img"
+        :aria-label="look.word"
+        class="pointer-events-none absolute -right-1 -bottom-1 flex size-3.5 items-center justify-center rounded-full"
+        :class="GROUND[ground]"
+    >
+        <Icon v-if="look.kind === `busy`" name="spinner" spin class="text-2xs" :class="toneInk(`info`)" />
+        <Icon v-else-if="look.kind === `danger` || look.kind === `warning`" name="exclamation-circle" class="text-xs" :class="toneInk(look.kind)" />
+        <span v-else-if="look.kind === `up`" class="size-2 rounded-full bg-success" />
+        <span v-else-if="look.kind === `off`" class="size-2 rounded-full border border-subtle" />
+        <span v-else-if="look.kind === `away`" class="size-2 rounded-full bg-warning" />
+        <span v-else class="size-2 rounded-full bg-line-strong" />
     </span>
 </template>

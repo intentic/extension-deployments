@@ -28,8 +28,10 @@ export interface Change {
     readonly by: ChangeBy | undefined;
     readonly connection: string;
     readonly stack: string;
-    /** What happened, in words: "Deployed 3f2a9c1", "3 deploys failed". */
+    /** What happened, in words: "Deployed", "3 deploys failed". */
     readonly what: string;
+    /** The commit it was about, which its line keeps on a hover: hex is no word for what happened. */
+    readonly commit: string | undefined;
     /** The error, or the engine's own detail. */
     readonly detail: string | undefined;
     /** Ms it was down, on a recovery. */
@@ -55,7 +57,7 @@ export const recordBy = (record: DeployRecordWire): ChangeBy => {
     return record.trigger.kind === `rollback` ? `engine` : `person`;
 };
 
-/** Reads after what happened: "Deployed 3f2a9c1 by hand", "Deploy of 3f2a9c1 failed after CI passed". */
+/** Reads after what happened: "Deployed by hand", "Deploy failed after CI passed". */
 export const BY_WORDS: Record<ChangeBy, string> = {
     agent: `by an agent`,
     person: `by hand`,
@@ -71,13 +73,13 @@ interface Said {
     readonly what: string;
 }
 
-const RECORD_SAYS: Readonly<Partial<Record<DeployRecordWire[`outcome`], (commit: string) => Said>>> = {
-    succeeded: (commit) => ({ kind: `deployed`, what: `Deployed ${commit}` }),
-    failed: (commit) => ({ kind: `failed`, what: `Deploy of ${commit} failed` }),
-    "rolled-back": (commit) => ({ kind: `rolled-back`, what: `Deploy of ${commit} failed, rolled back` }),
-    refused: (commit) => ({ kind: `refused`, what: `Deploy of ${commit} refused` }),
-    queued: (commit) => ({ kind: `running`, what: `Deploy of ${commit} queued` }),
-    running: (commit) => ({ kind: `running`, what: `Deploying ${commit}` }),
+const RECORD_SAYS: Readonly<Partial<Record<DeployRecordWire[`outcome`], Said>>> = {
+    succeeded: { kind: `deployed`, what: `Deployed` },
+    failed: { kind: `failed`, what: `Deploy failed` },
+    "rolled-back": { kind: `rolled-back`, what: `Deploy failed, rolled back` },
+    refused: { kind: `refused`, what: `Deploy refused` },
+    queued: { kind: `running`, what: `Deploy queued` },
+    running: { kind: `running`, what: `Deploying` },
 };
 
 /** A run of the same thing on one stack, said once. */
@@ -101,27 +103,27 @@ type Raw = Omit<Change, `key` | `times`>;
 
 const recordChange = (record: DeployRecordWire, connection: string): Raw | undefined => {
     const at = recordTime(record);
-    const said = RECORD_SAYS[record.outcome]?.(shortCommit(record.commit));
+    const said = RECORD_SAYS[record.outcome];
     return at === undefined || said === undefined
         ? undefined
-        : { at, ...said, by: recordBy(record), connection, stack: record.stack, detail: record.error, downFor: undefined };
+        : { at, ...said, commit: shortCommit(record.commit), by: recordBy(record), connection, stack: record.stack, detail: record.error, downFor: undefined };
 };
 
 const operationChange = (operation: DeployOperation, connection: string): Raw => {
     const says = PRESS_SAYS[operation.action] ?? { done: operation.action, noun: operation.action };
-    const commit = operation.commit === undefined ? `` : ` ${shortCommit(operation.commit)}`;
+    const commit = operation.commit === undefined ? undefined : shortCommit(operation.commit);
     const what =
-        operation.error !== undefined ? `${says.noun} failed` : operation.finishedAt === undefined ? `${says.noun} running` : `${says.done}${commit}`;
+        operation.error !== undefined ? `${says.noun} failed` : operation.finishedAt === undefined ? `${says.noun} running` : says.done;
     const kind: ChangeKind =
         operation.error !== undefined ? `failed` : operation.finishedAt === undefined ? `running` : operation.action === `deploy` ? `deployed` : `pressed`;
-    return { at: operation.startedAt, kind, what, by: operation.by ?? `person`, connection, stack: operation.stack, detail: operation.error, downFor: undefined };
+    return { at: operation.startedAt, kind, what, commit, by: operation.by ?? `person`, connection, stack: operation.stack, detail: operation.error, downFor: undefined };
 };
 
 const alertChanges = (alert: DeployAlert, connection: string): Raw[] => {
     if (alert.resource === undefined || incidentTone(alert) !== `danger`) {
         return [];
     }
-    const about = { by: undefined, connection, stack: alert.resource, detail: undefined };
+    const about = { by: undefined, commit: undefined, connection, stack: alert.resource, detail: undefined };
     const went = alert.to === undefined ? `Went unhealthy` : alert.to === `exited` ? `Went down` : `Went ${alert.to}`;
     const closed = alert.resolvedAt;
     return [
@@ -163,7 +165,7 @@ export const changesOf = (input: {
         const says = RUN_SAYS[change.kind];
         if (held !== undefined && line !== undefined && says !== undefined && line.kind === change.kind && line.by === change.by && held.reached - change.at <= RUN_GAP) {
             const times = line.times + 1;
-            list[held.index] = { ...line, times, what: says(times) };
+            list[held.index] = { ...line, times, what: says(times), commit: undefined };
             held.reached = change.at;
             continue;
         }

@@ -1,5 +1,5 @@
 import { formatBytes, formatPercent } from "@intentic/extension-ui";
-import type { Room, RoomTone } from "../room";
+import { lasting, type Room, type RoomTone } from "../room";
 
 // Room (room.ts) as it is said and coloured, the same in the index, over a list and on a computer's page.
 
@@ -11,6 +11,15 @@ export const totalFigure = (room: Room): string | undefined => (room.bytes === u
 
 /** The share left, in whole percents; what is left of nearly nothing never reads as none. */
 export const percentLeft = (room: Room): string => (room.left > 0 && room.left < 1 ? `<${formatPercent(1, 0)}` : formatPercent(room.left, 0));
+
+/**
+ * What a computer is running short of, in two words, for a line that has no room for figures. Its disk alone: memory runs
+ * high on a computer that is simply working (one with WSL on it sits at 90%), and a word that is always there says nothing.
+ */
+export const shortOf = (rooms: readonly Room[]): { readonly words: string; readonly tone: RoomTone } | undefined => {
+    const disk = lasting(rooms).find((room) => room.key === `disk`);
+    return disk?.tone === undefined ? undefined : { words: disk.tone === `danger` ? `Disk nearly full` : `Disk low`, tone: disk.tone };
+};
 
 const FILL: Record<RoomTone, string> = { danger: `bg-danger`, warning: `bg-warning` };
 export const roomFill = (room: Room): string => (room.tone === undefined ? `bg-success` : FILL[room.tone]);

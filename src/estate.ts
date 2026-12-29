@@ -101,6 +101,8 @@ export interface MachinePart {
     readonly away: boolean;
     /** Komodo's link for the server; empty on a computer. */
     readonly url: string;
+    /** The OS it runs (`windows`, `linux`, `macos`), where its connection says; absent for a Komodo's server. */
+    readonly platform: string | undefined;
 }
 
 export interface Estate {
@@ -334,6 +336,7 @@ const frame = (input: {
     readonly open?: readonly Incident[];
     readonly news?: readonly Incident[];
     readonly seenAt: number | undefined;
+    readonly platform?: string | undefined;
 }): MachinePart => {
     const board = input.read.board;
     const sorted = input.parts.toSorted(byWorst);
@@ -358,6 +361,7 @@ const frame = (input: {
         news,
         away: board?.reachable === false && input.seenAt === undefined,
         url: input.server?.url ?? ``,
+        platform: input.platform,
     };
 };
 
@@ -372,6 +376,8 @@ export const estateOf = (input: {
     readonly inProject: (repo: string) => boolean;
     /** When the reader last looked at a connection (attention.ts); its board's own mark when left out. */
     readonly seenOf?: (connection: string, board: DeployOverviewResponse) => number | undefined;
+    /** The OS a computer runs, by its connection's id. */
+    readonly platformOf?: (device: string) => string | undefined;
 }): Estate => {
     const seenOf = input.seenOf ?? ((_connection, board) => board.seenAt);
     const machines: MachinePart[] = [];
@@ -423,6 +429,7 @@ export const estateOf = (input: {
                     open: alerts.filter(itsOwn),
                     news: news.filter((incident) => incident.tone !== `info` && itsOwn(incident)),
                     seenAt,
+                    platform: input.platformOf?.(device),
                 }),
             );
             continue;
@@ -516,45 +523,49 @@ export const matches = (part: StackPart, machine: string, query: string): boolea
 
 // ---- the index and what it shows ----------------------------------------------------------------------------------
 
-/** What the page is showing: everything, what needs somebody, what has a newer image, what is down, one computer, or one repository's stages. */
-export type Scope =
-    | { readonly kind: `all` | `needs` | `updates` | `stopped` }
-    | { readonly kind: `computer`; readonly key: string }
-    | { readonly kind: `repo`; readonly repo: string };
+/**
+ * WHERE the page is: every computer, one of them, or one repository's stages. The index holds places and nothing else;
+ * which of their stacks are listed is the Filter's, over the list (2026-12-29: until then "Needs attention" and "Stopped"
+ * stood among the computers as places of their own, so "what is broken on this one" could not be asked).
+ */
+export type Scope = { readonly kind: `all` } | { readonly kind: `computer`; readonly key: string } | { readonly kind: `repo`; readonly repo: string };
 
 export const ALL: Scope = { kind: `all` };
+
+/** WHICH of a place's stacks: all, the ones that need somebody, the ones with a newer image, the ones that are down. */
+export type Filter = `all` | `needs` | `updates` | `stopped`;
 
 /** Whether a stack has a newer image to run, by the registry's word or by an alert's. */
 export const updatable = (part: StackPart): boolean => part.resource?.updateAvailable === true || part.news.some((incident) => incident.tone === `info`);
 
-/** How the estate stands beyond what is new: the worst standing trouble, and which of the narrower lists hold anything. */
-export const standingOf = (estate: Estate): { readonly worst: NeedTone | undefined; readonly updates: boolean; readonly stopped: boolean } => {
-    const tones = [
-        ...estate.machines.map(machineTone),
-        // An update waiting is news and never a need (openIncidents).
-        ...estate.loose.flatMap((incident) => (incident.tone === `info` ? [] : [needOf(incident.tone)])),
-    ];
-    return {
-        worst: tones.find((tone) => tone === `danger`) ?? tones.find((tone) => tone !== undefined),
-        updates: estate.stacks.some(updatable),
-        stopped: estate.stacks.some((part) => part.state === `stopped`),
-    };
+/** Which filters have anything to show at a place; one that would come up empty is not offered. */
+export const filtersAt = (machines: readonly MachinePart[]): { readonly updates: boolean; readonly stopped: boolean } => {
+    const stacks = machines.flatMap((machine) => [...machine.stacks, ...machine.resting]);
+    return { updates: stacks.some(updatable), stopped: stacks.some((part) => part.state === `stopped`) };
 };
+
+/** The computers a place is about. */
+export const machinesAt = (estate: Estate, scope: Scope): readonly MachinePart[] =>
+    scope.kind === `computer` ? estate.machines.filter((machine) => machine.key === scope.key) : scope.kind === `repo` ? [] : estate.machines;
 
 // ---- the badge, part by part ----------------------------------------------------------------------------------------
 
 /** Everything new on a computer: about itself, and about each stack it runs. */
 const newsOn = (machine: MachinePart): Incident[] => [...machine.news, ...[...machine.stacks, ...machine.resting].flatMap((part) => part.news)];
 
-/** Everything new on the estate: what the rail's tile counts. */
-const newsIn = (estate: Estate): Incident[] => [...estate.looseNews, ...estate.machines.flatMap(newsOn)];
+/** Everything new at a place; all of them together are what the rail's tile counts. */
+const newsAt = (estate: Estate, scope: Scope): Incident[] => [...(scope.kind === `all` ? estate.looseNews : []), ...machinesAt(estate, scope).flatMap(newsOn)];
 
 /** What "Needs attention" wears: the tile's number whenever something broke, and its mark for a computer nobody could ask. */
-export const needsBadge = (estate: Estate): ViewBadge | undefined =>
-    badgeOf({ news: newsIn(estate).filter((incident) => incident.tone !== `info`), away: estate.machines.flatMap((machine) => (machine.away ? [machine.name] : [])) });
+export const needsBadge = (estate: Estate, scope: Scope = ALL): ViewBadge | undefined =>
+    badgeOf({
+        news: newsAt(estate, scope).filter((incident) => incident.tone !== `info`),
+        away: machinesAt(estate, scope).flatMap((machine) => (machine.away ? [machine.name] : [])),
+    });
 
 /** What "Updates" wears: the tile's number when newer images are all there is to say. */
-export const updatesBadge = (estate: Estate): ViewBadge | undefined => badgeOf({ news: newsIn(estate).filter((incident) => incident.tone === `info`) });
+export const updatesBadge = (estate: Estate, scope: Scope = ALL): ViewBadge | undefined =>
+    badgeOf({ news: newsAt(estate, scope).filter((incident) => incident.tone === `info`) });
 
 /** What a computer wears, over the stacks of it that are listed: all of them in the index and on its own page. */
 export const machineBadge = ({ machine, stacks, resting }: MachineView): ViewBadge | undefined =>
@@ -567,13 +578,13 @@ export const machineBadge = ({ machine, stacks, resting }: MachineView): ViewBad
 /** A computer with all it runs. */
 export const wholeOf = (machine: MachinePart): MachineView => ({ machine, stacks: machine.stacks, resting: machine.resting });
 
-/** The worst thing on a computer, its own needs and its stacks' together: the mark before its name in the index. */
+/** The worst thing on a computer, its own needs and its stacks' together: the mark on its glyph in the index. */
 export const machineTone = (machine: MachinePart): NeedTone | undefined => {
     const tones = [...machine.needs.map((need) => need.tone), ...machine.stacks.map((part) => part.tone)];
     return tones.includes(`danger`) ? `danger` : tones.includes(`warning`) ? `warning` : undefined;
 };
 
-/** A computer that does not answer, in the index's word or two; one that does has its room there instead. */
+/** A computer that does not answer, in the index's word or two. */
 export const awayWords = (machine: MachinePart): string | undefined =>
     machine.reading || machine.reachable ? undefined : /not connected|offline/iu.test(machine.reason ?? ``) ? `Offline` : `Can't be read`;
 
@@ -584,37 +595,32 @@ export interface MachineView {
     readonly resting: readonly StackPart[];
 }
 
+const FILTERS: Record<Exclude<Filter, `all`>, (part: StackPart) => boolean> = {
+    needs: (part) => part.tone !== undefined,
+    updates: updatable,
+    stopped: (part) => part.state === `stopped`,
+};
+
 /**
- * The computers and stacks a scope shows. What the reader typed wins over the scope: a search is over the whole estate,
- * stopped stacks included, or it would answer "nothing" about something one press away.
+ * The computers and stacks a place shows, narrowed. What the reader typed wins over both: a search is over the whole
+ * estate, stopped stacks included, or it would answer "nothing" about something one press away.
  */
-export const viewOf = (estate: Estate, scope: Scope, query: string): MachineView[] => {
+export const viewOf = (estate: Estate, scope: Scope, filter: Filter, query: string): MachineView[] => {
+    const all = (machine: MachinePart): readonly StackPart[] => [...machine.stacks, ...machine.resting];
     if (query.trim() !== ``) {
         return estate.machines
-            .map((machine) => ({ machine, stacks: [...machine.stacks, ...machine.resting].filter((part) => matches(part, machine.name, query)), resting: [] }))
+            .map((machine) => ({ machine, stacks: all(machine).filter((part) => matches(part, machine.name, query)), resting: [] }))
             .filter((view) => view.stacks.length > 0);
     }
-    switch (scope.kind) {
-        case `needs`:
-            return estate.machines
-                .map((machine) => ({ machine, stacks: machine.stacks.filter((part) => part.tone !== undefined), resting: [] }))
-                .filter((view) => view.stacks.length > 0 || view.machine.needs.length > 0);
-        case `updates`:
-            return estate.machines
-                .map((machine) => ({ machine, stacks: [...machine.stacks, ...machine.resting].filter(updatable), resting: [] }))
-                .filter((view) => view.stacks.length > 0);
-        case `stopped`:
-            return estate.machines
-                .map((machine) => ({ machine, stacks: [...machine.stacks, ...machine.resting].filter((part) => part.state === `stopped`), resting: [] }))
-                .filter((view) => view.stacks.length > 0);
-        case `computer`:
-            return estate.machines.filter((machine) => machine.key === scope.key).map(wholeOf);
-        case `repo`:
-            return [];
-        default:
-            // A computer with nothing on it and nothing wrong with it is in the index; here it would be an empty box.
-            return estate.machines.filter((machine) => carrying(machine) || machine.needs.length > 0).map(wholeOf);
+    const machines = machinesAt(estate, scope);
+    if (filter !== `all`) {
+        return machines
+            .map((machine) => ({ machine, stacks: all(machine).filter(FILTERS[filter]), resting: [] }))
+            // The computer a page is about heads it whatever the filter leaves: "nothing is stopped" is said under its name.
+            .filter((view) => scope.kind === `computer` || view.stacks.length > 0 || (filter === `needs` && view.machine.needs.length > 0));
     }
+    // A computer with nothing on it and nothing wrong with it is in the index; among the others it would be an empty box.
+    return machines.filter((machine) => scope.kind === `computer` || carrying(machine) || machine.needs.length > 0).map(wholeOf);
 };
 
 // ---- the URL --------------------------------------------------------------------------------------------------------
@@ -624,15 +630,18 @@ export const INSPECTOR_TABS: readonly InspectorTab[] = [`logs`, `files`, `config
 export const tabOf = (value: string | undefined): InspectorTab => INSPECTOR_TABS.find((tab) => tab === value) ?? `logs`;
 
 const REPO = `repo:`;
-/** `?show=`: `needs`, `updates`, `stopped`, `repo:<repository>`, else a computer's key (`device:z440`); absent is everything. */
-export const scopeOf = (value: string | undefined): Scope => {
-    if (value === undefined || value === ``) {
-        return ALL;
-    }
-    if (value === `needs` || value === `updates` || value === `stopped`) {
-        return { kind: value };
-    }
-    return value.startsWith(REPO) ? { kind: `repo`, repo: value.slice(REPO.length) } : { kind: `computer`, key: value };
-};
-export const showOf = (scope: Scope): string | undefined =>
-    scope.kind === `all` ? undefined : scope.kind === `computer` ? scope.key : scope.kind === `repo` ? `${REPO}${scope.repo}` : scope.kind;
+const STATES: readonly string[] = [`needs`, `updates`, `stopped`] satisfies readonly Filter[];
+const isFilter = (value: string | undefined): value is Filter => value !== undefined && STATES.includes(value);
+
+/** `?show=`: `repo:<repository>`, else a computer's key (`device:z440`); absent is every computer. */
+export const scopeOf = (value: string | undefined): Scope =>
+    // Until 2026-12-29 `?show=` named a filter as well: a link that still does is about every computer.
+    value === undefined || value === `` || isFilter(value)
+        ? ALL
+        : value.startsWith(REPO)
+          ? { kind: `repo`, repo: value.slice(REPO.length) }
+          : { kind: `computer`, key: value };
+export const showOf = (scope: Scope): string | undefined => (scope.kind === `all` ? undefined : scope.kind === `computer` ? scope.key : `${REPO}${scope.repo}`);
+
+/** `?state=`: `needs`, `updates`, `stopped`; absent is every stack. `?show=` answers for a link from before it. */
+export const filterOf = (state: string | undefined, show?: string | undefined): Filter => (isFilter(state) ? state : isFilter(show) ? show : `all`);

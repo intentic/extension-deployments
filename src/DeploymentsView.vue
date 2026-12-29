@@ -21,11 +21,12 @@ import ChangeFeed from "./board/ChangeFeed.vue";
 import EstateRail from "./board/EstateRail.vue";
 import MachineGroup from "./board/MachineGroup.vue";
 import Pipelines from "./board/Pipelines.vue";
+import StateFilter from "./board/StateFilter.vue";
 import { type Change, changesOf, type FeedWindow, stackRef, WINDOW_MS, windowOf } from "./changes";
 import { type AgentPress, type DeployAction, type DeployAgent, type DeployResource, type DeployService, deviceConnection, deviceOf, isDeviceConnection } from "./contract";
 import DeployDialog, { type DeployTarget } from "./DeployDialog.vue";
 import type { DeployEnvironmentWire, StackRefWire } from "./deploysWire";
-import { type BoardRead, estateOf, type InspectorTab, type Scope, scopeOf, showOf, type StackPart, tabOf, viewOf } from "./estate";
+import { type BoardRead, estateOf, type Filter, filterOf, type InspectorTab, type Scope, scopeOf, showOf, type StackPart, tabOf, viewOf } from "./estate";
 import HostStackDialog from "./HostStackDialog.vue";
 import { host } from "./host";
 import StackInspector, { type InspectorPresses } from "./inspector/StackInspector.vue";
@@ -37,13 +38,14 @@ import { actOn, deployRepo, linkRepo, useEstateBoards, useRecordsWithin } from "
 // THE ESTATE, BESIDE ITS INDEX (estate.ts has the why, 2026-12-22). The index names every computer and pipeline and carries
 // the rail tile's badge on to where it comes from (badge.ts); it narrows the page and never gates it, so the page opens on
 // everything:
-// 1. every computer as a list of its stacks, worst first, each problem under its stack in full
-// 2. what changed, in words, beside the list where there is room and under it where there is not
+// 1. which of the stacks are listed, a filter over the list (2026-12-29; until then its answers stood in the index as places)
+// 2. every computer as a list of its stacks, worst first, each problem under its stack in full
+// 3. what changed, in words, beside the list where there is room and under it where there is not
 // A row opens its stack in the inspector, in the list's place, while the index stays where it was: the ones beside it on
 // the same computer are a press away. What is shown, what is open, which service, which tab and how far back the changes
 // reach are all in the URL. Unlike the app's other indexes it does not reopen where it was left: a page asked "is
 // anything broken?" that came back on one computer would answer for that computer alone.
-// The way back is the index (on a narrow pane, the button in its place), Esc, and the browser's Back.
+// The way back is the button over the open stack, the index, Esc, and the browser's Back.
 
 const props = defineProps<{ connections?: readonly string[] }>();
 const api = host();
@@ -54,6 +56,10 @@ const connections = computed<readonly string[]>(() => (props.connections === und
 const boards = useEstateBoards(connections);
 const environments = useEnvironments(() => true);
 const environmentList = computed<readonly DeployEnvironmentWire[]>(() => environments.overview.value?.environments ?? []);
+// What each computer runs, off its connection: what draws it in the index (marks.ts).
+const platforms = computed(
+    () => new Map(api.workspace.capabilities().flatMap(({ kind, id, config }) => (kind === `device` && typeof config[`platform`] === `string` ? [[id, config[`platform`]] as const] : []))),
+);
 const estate = computed(() =>
     estateOf({
         reads: boards.reads.value,
@@ -61,6 +67,7 @@ const estate = computed(() =>
         manifestErrors: environments.overview.value?.manifestErrors ?? [],
         inProject: (repo) => api.workspace.inProject(repo),
         seenOf,
+        platformOf: (device) => platforms.value.get(device),
     }),
 );
 const readOf = (connection: string): BoardRead | undefined => boards.reads.value.find((read) => read.connection === connection);
@@ -82,8 +89,16 @@ const scope = computed<Scope>(() => {
         (asked.kind === `repo` && environments.loaded.value.state === `ready` && !repos.value.includes(asked.repo));
     return gone ? { kind: `all` } : asked;
 });
+// What is asked of the stacks holds from one place to the next, so "what needs somebody" is walked computer by computer.
+const filter = computed<Filter>({
+    get: () => filterOf(query.value[`state`], query.value[`show`]),
+    set: (next) => api.route.setQuery({ state: next === `all` ? undefined : next, show: showOf(scope.value), open: undefined, service: undefined, tab: undefined }, { push: true }),
+});
 const setScope = (next: Scope): void => {
-    api.route.setQuery({ show: showOf(next), lens: undefined, open: undefined, service: undefined, tab: undefined }, { push: true });
+    api.route.setQuery(
+        { show: showOf(next), state: filter.value === `all` ? undefined : filter.value, lens: undefined, open: undefined, service: undefined, tab: undefined },
+        { push: true },
+    );
 };
 const openKey = computed(() => query.value[`open`]);
 const tab = computed(() => tabOf(query.value[`tab`]));
@@ -200,25 +215,28 @@ const strips = computed<NoticeModel[]>(() => {
 
 const search = ref(``);
 const machineName = (part: StackPart): string => estate.value.machines.find((machine) => machine.key === part.machine)?.name ?? ``;
-// What the list shows: the scope, or everything that answers the search.
-const views = computed(() => viewOf(estate.value, scope.value, search.value));
+const searching = computed(() => search.value.trim() !== ``);
+// What the list shows: the place, narrowed, or everything that answers the search.
+const views = computed(() => viewOf(estate.value, scope.value, filter.value, search.value));
+const found = computed(() => views.value.reduce((count, view) => count + view.stacks.length, 0));
 // Enter opens the first stack that answers.
 const openFound = (): void => {
-    const first = search.value.trim() === `` ? undefined : views.value[0]?.stacks[0];
+    const first = !searching.value ? undefined : views.value[0]?.stacks[0];
     if (first !== undefined) {
         openPart(first);
     }
 };
-const NOTHING: Readonly<Partial<Record<Scope[`kind`], string>>> = {
+const NOTHING: Readonly<Record<Exclude<Filter, `all`>, string>> = {
     needs: `Nothing needs attention.`,
     updates: `Every stack runs the newest of its images.`,
     stopped: `Nothing is stopped.`,
 };
-const emptyWords = computed(() => {
-    if (search.value.trim() !== ``) {
-        return `No stack, service or commit matches “${search.value.trim()}”.`;
-    }
-    return NOTHING[scope.value.kind];
+const nothing = computed(() => (filter.value === `all` ? undefined : NOTHING[filter.value]));
+const emptyWords = computed(() => (searching.value ? `No stack, service or commit matches “${search.value.trim()}”.` : nothing.value));
+// Where the button over an open stack leads: the list it was opened from.
+const backTo = computed(() => {
+    const at = scope.value;
+    return at.kind === `repo` ? at.repo : at.kind === `computer` ? (estate.value.machines.find((machine) => machine.key === at.key)?.name ?? `All stacks`) : `All stacks`;
 });
 
 // ---- what changed ---------------------------------------------------------------------------------------------------
@@ -246,10 +264,10 @@ const placeOf = (change: Change): string | undefined => {
 // The changes of what the page shows. Everything keeps the ones whose stack is gone since; a narrower scope is its stacks.
 const shownChanges = computed(() => {
     const at = scope.value;
-    if (at.kind === `all` && search.value.trim() === ``) {
+    if (at.kind === `all` && filter.value === `all` && !searching.value) {
         return changes.value;
     }
-    if (at.kind === `repo` && search.value.trim() === ``) {
+    if (at.kind === `repo` && !searching.value) {
         return changes.value.filter((change) => partOf(change)?.environment?.repo === at.repo);
     }
     const shown = new Set(views.value.flatMap((view) => [...view.stacks, ...view.resting].map((part) => part.key)));
@@ -434,13 +452,15 @@ const runHostStack = async (input: { server: string; folder: string; name?: stri
 
 // ---- shape --------------------------------------------------------------------------------------------------------
 
+// A pipeline is its stages, whatever state they are in; and until the computers are read there is nothing to narrow.
+const filterable = computed(() => scope.value.kind !== `repo` && estate.value.stacks.length > 0);
 const nothingYet = computed(
     () => boards.loaded.value.state === `ready` && estate.value.stacks.length === 0 && estate.value.machines.every((machine) => machine.reachable),
 );
 </script>
 
 <template>
-    <SplitView title="Deployments" width="full" scroll="page" :scroll-key="openKey ?? showOf(scope)">
+    <SplitView title="Deployments" width="full" scroll="page" :scroll-key="openKey ?? `${showOf(scope) ?? ``}:${filter}`">
         <!-- Drawn while the computers are read too: SplitView settles on docking an index from the slots it is first given. -->
         <template #rail>
             <EstateRail
@@ -455,6 +475,16 @@ const nothingYet = computed(
                 @close="openPart(undefined)"
                 @find="openFound"
             />
+        </template>
+
+        <!-- On the line of the page's own actions, where there was nothing: the way back over an open stack, else which stacks. -->
+        <template #trail>
+            <Button v-if="openKey" :label="backTo" size="small" tier="quiet" @click="openPart(undefined)">
+                <template #icon><Icon name="arrow-left" /></template>
+            </Button>
+            <!-- With none found the page says so where they would stand. -->
+            <p v-else-if="searching" class="text-sm text-muted" :class="found === 0 ? `sr-only` : ``">{{ found }} {{ found === 1 ? `stack matches` : `stacks match` }} “{{ search.trim() }}”</p>
+            <StateFilter v-else-if="filterable" v-model="filter" :estate="estate" :scope="scope" />
         </template>
 
         <template #actions>
@@ -476,13 +506,13 @@ const nothingYet = computed(
             <Notice v-for="notice in strips" :key="notice.title" :of="notice" />
         </template>
 
-        <template #detail>
+        <template #detail="{ compact }">
             <Await :of="boards.loaded.value" imprint="deployments.estate" label="Reading your computers">
                 <template #fallback>
                     <div class="flex min-w-0 flex-col gap-7" role="status" aria-busy="true">
                         <div v-for="rows in [4, 2, 3]" :key="rows" class="flex min-w-0 flex-col gap-2.5">
                             <span class="skeleton ml-1 block h-3 w-24" aria-hidden="true" />
-                            <RowGroup><SkeletonRows :rows="rows" lead /></RowGroup>
+                            <RowGroup><SkeletonRows :rows="rows" lead description /></RowGroup>
                         </div>
                     </div>
                 </template>
@@ -508,12 +538,14 @@ const nothingYet = computed(
 
                 <div v-else ref="board" class="flex min-w-0 gap-x-10 gap-y-8" :class="stacked ? `flex-col` : `items-start`">
                     <div class="flex min-w-0 flex-1 flex-col gap-7" :class="stacked ? `w-full` : ``">
+                        <!-- Too narrow for the index, the page's head is its title's: the filter stands over the list. -->
+                        <StateFilter v-if="compact && filterable && !searching" v-model="filter" class="-mb-2 flex-wrap" :estate="estate" :scope="scope" />
                         <div v-if="openKey" class="flex items-center gap-2 text-xs text-muted">
                             <span>That stack is not on any computer this sandbox reads now.</span>
                             <Button label="Close" size="small" tier="quiet" @click="openPart(undefined)" />
                         </div>
                         <Pipelines
-                            v-if="scope.kind === `repo` && search.trim() === ``"
+                            v-if="scope.kind === `repo` && !searching"
                             :repo="scope.repo"
                             :stacks="estate.stacks"
                             :environments="environmentList"
@@ -522,7 +554,7 @@ const nothingYet = computed(
                             @deploy="pipelineDeploy"
                             @promote="pipelinePromote"
                         />
-                        <div v-else-if="nothingYet && scope.kind === `all`" class="flex flex-col items-start gap-3 py-6">
+                        <div v-else-if="nothingYet && scope.kind === `all` && filter === `all`" class="flex flex-col items-start gap-3 py-6">
                             <p class="text-sm text-muted">No compose stacks run on your computers yet.</p>
                             <Button v-if="deployTargets.length > 0" label="Deploy a repository" size="small" tier="accent" @click="deployOpen = true">
                                 <template #icon><Icon name="plus" /></template>
@@ -535,7 +567,8 @@ const nothingYet = computed(
                                 :key="view.machine.key"
                                 :view="view"
                                 :agents="agentKeys"
-                                :alone="scope.kind === `computer` && search.trim() === ``"
+                                :alone="scope.kind === `computer` && !searching"
+                                :empty="nothing"
                                 @open="(part) => openPart(part)"
                                 @show="setScope({ kind: `computer`, key: view.machine.key })"
                                 @retry="boards.refresh(view.machine.connection)"
@@ -545,7 +578,7 @@ const nothingYet = computed(
                     </div>
                     <!-- A search that found no stack has said so already; "nothing changed" beside it is a second nothing. -->
                     <ChangeFeed
-                        v-if="views.length > 0 || search.trim() === ``"
+                        v-if="views.length > 0 || !searching"
                         v-model:window="feedWindow"
                         :class="stacked ? `w-full max-w-3xl` : `w-80 shrink-0`"
                         :changes="shownChanges"
