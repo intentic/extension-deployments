@@ -3,7 +3,7 @@
      then it stood alone at the head of every row, a point with nothing to belong to). All well is a quiet green point,
      broken and waiting are a glyph in their ink, stopped is an outline, a deploy turns. Its parent is `relative`. -->
 <script setup lang="ts">
-import { Icon, toneInk } from "@intentic/extension-ui";
+import { Icon, toneDot, toneInk } from "@intentic/extension-ui";
 import type { MarkLook } from "./marks";
 
 const { look, ground = `card` } = defineProps<{
@@ -24,9 +24,9 @@ const GROUND = { card: `bg-card`, canvas: `bg-canvas`, none: `` } as const;
     >
         <Icon v-if="look.kind === `busy`" name="spinner" spin class="text-2xs" :class="toneInk(`info`)" />
         <Icon v-else-if="look.kind === `danger` || look.kind === `warning`" name="exclamation-circle" class="text-xs" :class="toneInk(look.kind)" />
-        <span v-else-if="look.kind === `up`" class="size-2 rounded-full bg-success" />
+        <span v-else-if="look.kind === `up`" :class="toneDot(`success`, `size-2 rounded-full`)" />
         <span v-else-if="look.kind === `off`" class="size-2 rounded-full border border-subtle" />
-        <span v-else-if="look.kind === `away`" class="size-2 rounded-full bg-warning" />
-        <span v-else class="size-2 rounded-full bg-line-strong" />
+        <span v-else-if="look.kind === `away`" :class="toneDot(`warning`, `size-2 rounded-full`)" />
+        <span v-else :class="toneDot(`neutral`, `size-2 rounded-full`)" />
     </span>
 </template>

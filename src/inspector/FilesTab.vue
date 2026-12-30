@@ -128,7 +128,7 @@ const fileName = computed(() => file.value?.split(`/`).at(-1) ?? ``);
             <nav class="flex min-w-0 flex-wrap items-center gap-0.5 font-mono text-xs" aria-label="Folder">
                 <template v-for="(crumb, index) in crumbs" :key="crumb.path">
                     <span v-if="index > 1" class="text-subtle">/</span>
-                    <button type="button" class="rounded px-1 text-muted hover:bg-content/5 hover:text-content" @click="go(crumb.path)">{{ crumb.label }}</button>
+                    <button type="button" class="rounded px-1 text-muted hover:bg-overlay hover:text-content" @click="go(crumb.path)">{{ crumb.label }}</button>
                 </template>
                 <template v-if="file">
                     <span class="text-subtle">/</span>
@@ -153,7 +153,7 @@ const fileName = computed(() => file.value?.split(`/`).at(-1) ?? ``);
                             <button
                                 type="button"
                                 class="flex w-full min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-xs disabled:cursor-default"
-                                :class="entry.kind === `dir` || entry.kind === `file` ? `hover:bg-content/5` : ``"
+                                :class="entry.kind === `dir` || entry.kind === `file` ? `hover:bg-overlay` : ``"
                                 :disabled="entry.kind !== `dir` && entry.kind !== `file`"
                                 @click="press(entry)"
                             >

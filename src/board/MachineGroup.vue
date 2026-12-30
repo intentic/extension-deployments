@@ -3,7 +3,7 @@
      lead to the computer on its own; there MachineHead has the page's words and figures. Why it cannot be read, or what an alert
      says of it, leads the rows. The stacks stopped on purpose fold into the last one, which names them. -->
 <script setup lang="ts">
-import { BrandMark, Button, formatPercent, Icon, Row, RowGroup, RowNote, StatusBadge } from "@intentic/extension-ui";
+import { BrandMark, Button, formatPercent, Icon, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
 import { machineBadge, type MachineNeed, type MachineView, type StackPart } from "../estate";
 import { roomOf } from "../room";
@@ -51,7 +51,7 @@ const retryable = computed(() => !machine.value.connection.startsWith(`unplaced:
             </template>
             <template v-if="!alone" #info>
                 <BadgeChip :badge="badge" />
-                <button v-if="sandboxes > 0" type="button" class="text-2xs text-subtle hover:text-content hover:underline" v-tooltip.top="sandboxNote(machine.name, machine.sandboxes)" @click="emit(`devices`)">
+                <button v-if="sandboxes > 0" type="button" :class="ui.textButton({ tone: `subtle`, size: `xs`, flush: true })" v-tooltip.top="sandboxNote(machine.name, machine.sandboxes)" @click="emit(`devices`)">
                     {{ sandboxes }} {{ sandboxes === 1 ? `sandbox` : `sandboxes` }}
                 </button>
                 <!-- Whose server this is; a Komodo that never answered is listed by its own name, which says it already. -->

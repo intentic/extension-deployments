@@ -98,7 +98,7 @@ watch(
                         :key="line.index"
                         type="button"
                         class="flex w-full min-w-0 gap-3 px-3 text-left"
-                        :class="picked.has(line.index) ? `bg-primary-500/15` : `hover:bg-content/5`"
+                        :class="picked.has(line.index) ? `bg-primary-500/15` : `hover:bg-overlay`"
                         :aria-pressed="picked.has(line.index)"
                         @click="(event) => press(line.index, event)"
                     >

@@ -54,7 +54,7 @@ const running = (service: DeployService): boolean => {
                  and files to it) and its shell. -->
             <div
                 class="flex min-w-0 items-center gap-2 rounded-md px-2 text-xs transition-colors @md:gap-3"
-                :class="picked === service.name ? `bg-primary-500/10` : `hover:bg-content/5`"
+                :class="picked === service.name ? `bg-primary-500/10` : `hover:bg-overlay`"
             >
                 <button
                     type="button"
