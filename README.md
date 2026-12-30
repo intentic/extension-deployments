@@ -174,12 +174,13 @@ move into `unhealthy`, or a running stack going down, into an alert, resolved wh
 itself stopped going down is not news. A stack that is merely down is a level, never a breakage: `docker stop` leaves
 exit codes 137 and 143 as often as 0. Intentic sandboxes' own compose projects never appear; the Devices view drives them.
 
-The board and the managed stack monitor read the same services. With siblings running, a service that exited with
-an error is failing. Even an exit of 0 leaves a service set to `always` or `unless-stopped` down and its stack
-unhealthy. A migration that finished cleanly counts as done, as does a clean exit on an older computer that cannot
-report a restart policy. The alert keeps the time the board saw the recovery (`resolvedAt`), or Komodo's own time
-when it gives one. Each overview also carries the agents put on that connection's stacks and how each
-stands, read off the sandbox's roster.
+The board and the managed stack monitor read the same services. With siblings running, a service that exited with an
+error is failing. Even an exit of 0 leaves a service set to `always` or `unless-stopped` down and its stack unhealthy.
+One that is created and never starts shows as deploying on the board, and the monitor, which does not count the
+engine's own deploys, reads its stack as unhealthy. A migration that finished cleanly counts as done, as does a clean
+exit on an older computer that cannot report a restart policy. The alert keeps the time the board saw the recovery
+(`resolvedAt`), or Komodo's own time when it gives one. Each overview also carries the agents put on that connection's
+stacks and how each stands, read off the sandbox's roster.
 
 The computer's memory and disk figures come beside its stack list, with a three-second deadline of their own.
 The monitor checks all volumes and remembers only which are low. The board shows Docker's volume when available,

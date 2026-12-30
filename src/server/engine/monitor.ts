@@ -34,8 +34,9 @@ export interface MonitorDeps {
     readonly now: () => number;
 }
 
-// The same partial outages as the device board. The monitor distinguishes restart loops and counts a running
-// container waiting on its first healthcheck as running (there is no deploying state in the monitor).
+// The same partial outages as the device board. The monitor distinguishes restart loops and has no deploying state: a
+// running container waiting on its first healthcheck counts as running, and one that has not started beside a running
+// one as broken, since the engine's own deploys are not counted (`stepped`).
 export const stackHealthOf = (found: DeviceStack | undefined): StackHealthState => {
     if (found === undefined) {
         return "missing";
@@ -44,7 +45,10 @@ export const stackHealthOf = (found: DeviceStack | undefined): StackHealthState 
         return "restarting";
     }
     const state = stackState(found);
-    return state === "deploying" ? "running" : state;
+    if (state !== "deploying" && state !== "running") {
+        return state;
+    }
+    return found.services.every((service) => service.state === "running" || service.state === "exited") ? "running" : "unhealthy";
 };
 
 const BAD: ReadonlySet<StackHealthState> = new Set(["unhealthy", "restarting", "stopped", "missing"]);

@@ -304,6 +304,10 @@ describe("the monitor", () => {
         expect(stackHealthOf(listed("web", [service("running"), service("exited")]))).toBe("unhealthy");
         expect(stackHealthOf(listed("web", [service("restarting")]))).toBe("restarting");
         expect(stackHealthOf(listed("web", [service("exited")]))).toBe("stopped");
+        // Up and waiting on its first healthcheck is running. One that never started beside it is not.
+        expect(stackHealthOf(listed("web", [service("running", { health: "starting" })]))).toBe("running");
+        expect(stackHealthOf(listed("web", [service("running"), service("created", { status: "Created" })]))).toBe("unhealthy");
+        expect(stackHealthOf(listed("web", [service("running"), service("removing", { status: "Removal In Progress" })]))).toBe("unhealthy");
     });
 });
 

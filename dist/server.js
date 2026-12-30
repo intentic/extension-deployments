@@ -11687,7 +11687,8 @@ var stackHealthOf = (found) => {
 	if (found === void 0) return "missing";
 	if (found.services.some((service) => service.state === "restarting")) return "restarting";
 	const state = stackState(found);
-	return state === "deploying" ? "running" : state;
+	if (state !== "deploying" && state !== "running") return state;
+	return found.services.every((service) => service.state === "running" || service.state === "exited") ? "running" : "unhealthy";
 };
 var BAD = /* @__PURE__ */ new Set([
 	"unhealthy",
