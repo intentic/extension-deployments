@@ -1,6 +1,6 @@
 import { connectionRoutes, type DeployOverviewResponse, DeploySeenResponseSchema, deviceOf, isDeviceConnection } from "./contract";
 import type { ViewBadge } from "@intentic/extension-api";
-import { sandboxPoll, sandboxRef, sandboxValue } from "@intentic/extension-api";
+import { sandboxPoll, sandboxRef, sandboxScopeGuard, sandboxValue } from "@intentic/extension-api";
 import { toRaw } from "vue";
 import { badgeOf } from "./badge";
 import { type Incident, newsOf, topTier } from "./incidents";
@@ -53,6 +53,18 @@ interface Read {
 /** What the open page has just read, so the tile and the page never show two different numbers. */
 export const tellBoards = (reads: readonly Read[]): void => {
     boards.value = new Map([...boards.value, ...reads.flatMap(({ connection, board }) => (board === undefined ? [] : [[connection, board] as const]))]);
+};
+
+/** One connection's board read again at once, for a press that put an agent on it: neither the minute's poll, which asks
+ *  every connection in turn, nor an answer from before the press. */
+export const rereadBoard = async (connection: string): Promise<void> => {
+    const current = sandboxScopeGuard();
+    const board = await host().sandbox.fetch({ ...overviewQuery(connection, { glance: true }), staleTime: 0 }).catch(() => undefined);
+    if (board !== undefined && current()) {
+        tellBoards([{ connection, board }]);
+        // A poll under way may have read this board before the press, and would put that back.
+        refresh();
+    }
 };
 
 // Called from detect(), the host's per-facts-poll callback; the only place that knows which Komodo capabilities are

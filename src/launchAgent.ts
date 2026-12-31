@@ -1,6 +1,7 @@
 import type { AgentLaunchCard } from "@intentic/extension-api";
 import type { AgentRunPicker } from "@intentic/extension-ui";
 import { runPickOf } from "@intentic/sandbox-contract/schemas/agent";
+import { rereadBoard } from "./attention";
 import { type AgentPress, connectionRoutes, DeployFixResponseSchema, deviceOf, type DeployResource, isDeviceConnection } from "./contract";
 import { host } from "./host";
 
@@ -21,6 +22,8 @@ const launch = async (card: AgentLaunchCard, connection: string, route: string, 
             ),
         )
         .catch(() => undefined);
+    // Off the press's own wait: the row it was made on says who is on the stack as soon as the board does.
+    void rereadBoard(connection);
 };
 
 // The cards a press here stands in with, titled as the backend titles the agent it starts (server.ts for a Komodo,

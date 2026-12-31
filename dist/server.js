@@ -9258,8 +9258,11 @@ var fixStance = (agent) => {
 	}
 	return ended$1(agent);
 };
+// src/agentIds.ts
+/** The conversation an agent on a stack runs in, readable on the board, and one per stack of one connection: two computers
+*  may run a stack of the same name. The backend starts it by this, and the Inbox's row names it before there is one. */
+var agentIdOf = (connection, stack, kind) => `deploy-${kind === `fix` ? `fix` : `env`}-${stack.replaceAll(/[^a-zA-Z0-9-]/gu, `-`).slice(0, 32)}-${fnvDigest(`${connection}\n${stack}`)}`;
 // src/server/board-agents.ts
-var problemId = (connection, stack, kind) => `deploy-${kind === "fix" ? "fix" : "env"}-${stack.replaceAll(/[^a-zA-Z0-9-]/gu, "-").slice(0, 32)}-${fnvDigest(`${connection}\n${stack}`)}`;
 var selectedLogs = (lines) => {
 	const text = plainText(lines ?? "").trimEnd();
 	if (text.trim() === "") return [];
@@ -9269,7 +9272,7 @@ var selectedLogs = (lines) => {
 var boardAgents = (desk, { roster, log }) => ({
 	start: async ({ connection, stack, kind, title, prompt, nudge, pressedBy, press }) => {
 		const attempt = await desk.start({
-			id: problemId(connection, stack, kind),
+			id: agentIdOf(connection, stack, kind),
 			title,
 			brief: prompt,
 			nudge
@@ -9286,7 +9289,7 @@ var boardAgents = (desk, { roster, log }) => ({
 			return [];
 		});
 		return [...new Set(stacks)].flatMap((stack) => ["fix", "environment"].flatMap((kind) => {
-			const agent = latestFixAttempt(problemId(connection, stack, kind), agents)?.agent;
+			const agent = latestFixAttempt(agentIdOf(connection, stack, kind), agents)?.agent;
 			if (agent === void 0) return [];
 			const { kind: stance, ongoing, label, hint } = fixStance(agent);
 			return [{
@@ -10488,8 +10491,8 @@ var headOf = (error) => error === void 0 ? "" : `: ${error.split("\n")[0]?.slice
 var contentOf = (record) => {
 	const what = `${record.repo} ${record.stack} @ ${record.commit.slice(0, 8)} on ${record.device}`;
 	switch (record.outcome) {
-		case "succeeded": return `Deployed ${what}${record.trigger.kind === "rollback" ? " (a rollback)" : ""}`;
-		case "rolled-back": return `Deploy of ${what} failed and was rolled back${headOf(record.error)}`;
+		case "succeeded": return `Deployed ${what}${record.trigger.kind === "rollback" ? " (a revert)" : ""}`;
+		case "rolled-back": return `Deploy of ${what} failed and was reverted${headOf(record.error)}`;
 		case "refused": return `Deploy of ${what} was refused${headOf(record.error)}`;
 		default: return `Deploy of ${what} failed${headOf(record.error)}`;
 	}
@@ -13067,7 +13070,7 @@ var OUTCOME_WORDS = {
 	running: `deploying`,
 	succeeded: `succeeded`,
 	failed: `failed`,
-	"rolled-back": `rolled back`,
+	"rolled-back": `reverted`,
 	superseded: `superseded`,
 	refused: `refused`,
 	unknown: `unknown`

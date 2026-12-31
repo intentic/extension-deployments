@@ -1,10 +1,11 @@
 import { errorMessage } from "@intentic/base/errors";
 import { plainText } from "@intentic/base/plain-text";
 import type { ExtensionCaller, ProblemDesk } from "@intentic/extension-api";
-import { fnvDigest, latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
+import { latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { ORPCError } from "@orpc/server";
+import { agentIdOf } from "../agentIds.js";
 import type { AgentPress, DeployAgent } from "../contract.js";
 
 // THE AGENTS A BOARD PUTS ON ITS STACKS, both boards' "Ask the agent to fix" and the device board's "set its environment",
@@ -34,10 +35,6 @@ export interface BoardAgents {
     readonly on: (connection: string, stacks: Iterable<string>) => Promise<DeployAgent[]>;
 }
 
-// Readable on the board, and one per stack of one connection: two computers may run a stack of the same name.
-const problemId = (connection: string, stack: string, kind: AgentKind): string =>
-    `deploy-${kind === "fix" ? "fix" : "env"}-${stack.replaceAll(/[^a-zA-Z0-9-]/gu, "-").slice(0, 32)}-${fnvDigest(`${connection}\n${stack}`)}`;
-
 // A selection can contain a Markdown fence of its own. Quote it as log output even then.
 export const selectedLogs = (lines: string | undefined): string[] => {
     const text = plainText(lines ?? "").trimEnd();
@@ -55,7 +52,7 @@ export interface BoardAgentsDeps {
 
 export const boardAgents = (desk: Pick<ProblemDesk, "start">, { roster, log }: BoardAgentsDeps): BoardAgents => ({
     start: async ({ connection, stack, kind, title, prompt, nudge, pressedBy, press }) => {
-        const attempt = await desk.start({ id: problemId(connection, stack, kind), title, brief: prompt, nudge }, { ...press, as: pressedBy });
+        const attempt = await desk.start({ id: agentIdOf(connection, stack, kind), title, brief: prompt, nudge }, { ...press, as: pressedBy });
         if (attempt.kind === "refused") {
             throw new ORPCError("CONFLICT", { message: attempt.reason });
         }
@@ -69,7 +66,7 @@ export const boardAgents = (desk: Pick<ProblemDesk, "start">, { roster, log }: B
         });
         return [...new Set(stacks)].flatMap((stack) =>
             (["fix", "environment"] as const).flatMap((kind): DeployAgent[] => {
-                const agent = latestFixAttempt(problemId(connection, stack, kind), agents)?.agent;
+                const agent = latestFixAttempt(agentIdOf(connection, stack, kind), agents)?.agent;
                 if (agent === undefined) {
                     return [];
                 }

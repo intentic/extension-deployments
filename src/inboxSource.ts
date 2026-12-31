@@ -1,6 +1,7 @@
 import type { InboxFinding, InboxFixPress, InboxSource } from "@intentic/extension-api";
 import { sandboxPoll } from "@intentic/extension-api";
 import { runPickOf } from "@intentic/sandbox-contract/schemas/agent";
+import { agentIdOf } from "./agentIds";
 import { deployBoards } from "./attention";
 import { type AgentPress, type DeployAgent, deviceConnection, FIX_JOB } from "./contract";
 import type { DeployEnvironmentWire } from "./deploysWire";
@@ -15,6 +16,8 @@ import { environmentsQuery } from "./useEnvironments";
 // The published types may predate the facet and the flag, which a host from before them must not be handed either.
 type OperationsSource = InboxSource & { readonly ownTile: true };
 const OPERATIONS = `operations` as InboxFinding["facet"];
+// Host 2.109.0 on; an older one ignores it.
+type StartingFinding = InboxFinding & { readonly startsAs?: string | undefined };
 
 /** Whether the host's Inbox takes these: 2.103.0 on. */
 export const takesOperations = (apiVersion: string): boolean => {
@@ -39,9 +42,10 @@ const agentFor = (environment: DeployEnvironmentWire): DeployAgent | undefined =
 
 const current = (): EnvironmentProblem[] => environmentProblems(environments.value, Date.now(), agentFor);
 
-const findingOf = (problem: EnvironmentProblem): InboxFinding => {
+export const findingOf = (problem: EnvironmentProblem): StartingFinding => {
     const { agent, environment } = problem;
-    const free = connectionOf(environment) !== undefined && (agent === undefined || agent.stance === `ended` || agent.stance === `landed`);
+    const connection = connectionOf(environment);
+    const free = connection !== undefined && (agent === undefined || agent.stance === `ended` || agent.stance === `landed`);
     return {
         id: problem.id,
         facet: OPERATIONS,
@@ -52,6 +56,8 @@ const findingOf = (problem: EnvironmentProblem): InboxFinding => {
         severity: problem.severity,
         since: problem.since,
         agent,
+        // By this the host takes the row off the reader as its agent starts, whenever the board is next read.
+        startsAs: connection === undefined || agent !== undefined ? undefined : agentIdOf(connection, environment.stack, `fix`),
         fix: free
             ? {
                   label: `Fix with agent`,

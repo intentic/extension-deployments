@@ -2,7 +2,7 @@ import type { HostQuery, IntenticApi } from "@intentic/extension-api";
 import { computed, nextTick, ref, watchEffect } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetSandboxScope } from "@intentic/extension-api";
-import { deployBoards, deploymentsBadge, seenOf, startVisit, tellBoards, watchConnections } from "./attention";
+import { deployBoards, deploymentsBadge, rereadBoard, seenOf, startVisit, tellBoards, watchConnections } from "./attention";
 import { estateOf, machineBadge, needsBadge, updatesBadge, wholeOf } from "./estate";
 import { bindHost } from "./host";
 import { OVERVIEW_POLL_MS, overviewQuery } from "./overviewQuery";
@@ -100,6 +100,27 @@ describe(`watchConnections`, () => {
         await vi.waitFor(() => expect(deploymentsBadge()).toEqual({ mark: `exclamation-circle`, tone: `warning`, tooltip: `can't reach Komodo` }));
         expect(asked).toEqual([]);
         expect(overviewQuery(`production`).queryKey).toEqual([`sandbox`, `komodo-overview`, `production`]);
+    });
+
+    // 2026-12-31: the row a press was made on offered it again for a minute, until the poll next came round.
+    it(`reads one board again after a press on it, past an answer just taken`, async () => {
+        const asked: string[] = [];
+        const agent = { stack: `web`, kind: `fix`, conversationId: `deploy-fix-web`, startedAt: 1, stance: `working`, ongoing: true, label: `Agent working`, hint: `` };
+        bindHost({
+            sandbox: cachingSandbox(),
+            backend: {
+                json: (path: string) => {
+                    asked.push(path);
+                    return Promise.resolve({ komodoUrl: ``, reachable: true, alerts: [], resources: [], servers: [], agents: asked.length > 1 ? [agent] : [] });
+                },
+            },
+        } as unknown as IntenticApi);
+        watchConnections([`device:z440`]);
+        await vi.waitFor(() => expect(deployBoards().get(`device:z440`)?.agents).toEqual([]));
+
+        await rereadBoard(`device:z440`);
+        expect(deployBoards().get(`device:z440`)?.agents).toMatchObject([{ conversationId: `deploy-fix-web` }]);
+        expect(asked).toEqual([`device/z440/overview?glance=true`, `device/z440/overview?glance=true`]);
     });
 });
 
