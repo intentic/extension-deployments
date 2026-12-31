@@ -1,9 +1,18 @@
 import { errorMessage } from "@intentic/base/errors";
-import { DaemonRefusal, grantDeviceOf, type ManagedDeployInputWire, SANDBOX_PREDATES_MANAGED } from "../../deploysWire.js";
-import { type DeploysDaemon, stackOwner } from "./daemon.js";
-import { deviceProblems, resolveDevice, type ResolvedDevice } from "./devices.js";
+import {
+    DaemonRefusal,
+    grantDeviceOf,
+    type ManagedDeployInputWire,
+    type ManagedDeployResultWire,
+    type OperationBackWire,
+    SANDBOX_PREDATES_MANAGED,
+    type WentBackWire,
+} from "../../deploysWire.js";
+import { type DeploysDaemon, type ManagedOutcome, stackOwner } from "./daemon.js";
+import { deviceCan, deviceProblems, resolveDevice, type ResolvedDevice } from "./devices.js";
 import { type Git, manifestAt, repoFolder, runGit } from "./git.js";
 import { misplacedSecrets, STACKS_MANIFEST_PATH, type StackSpec, stackSecretNames, withDeployFacts } from "./manifest.js";
+import { collect, DEVICE_FEATURE_STACKS_OPERATIONS, type Handed, operate, type OperateDeps, PACE, type Pace, type Stood } from "./operations.js";
 import type { DeployRecord } from "./records.js";
 
 // ONE ATTEMPT AT ONE DEPLOY RECORD (engine.ts runs them, one per stack at a time): the commit's own manifest, the
@@ -11,13 +20,34 @@ import type { DeployRecord } from "./records.js";
 // daemon's managed deploy, which fills the secret references, packs the commit, carries it and waits for health. Every
 // step that finds something a person must change answers `refused` in words they can act on, before anything reaches
 // the stack; past that, the answer is the machine's. Nothing here writes a record: the engine does, with what this answers.
+// (2026-12-31) A computer that can is handed the deploy whole (operations.ts) once every one of those steps has passed, and
+// `resumeDeploy` asks after one that an earlier run of this backend handed over.
 
 export interface RunDeps {
     readonly root: string;
     readonly daemon: Pick<DeploysDaemon, "devices" | "grants" | "stacks" | "deployManaged">;
     readonly git?: Git | undefined;
-    // Ended when the backend stops: a deploy cut by it is left `running`, for the next start to end as unknown.
+    // Ended when the backend stops: a deploy cut by it is left `running`, for the next start to end as unknown, or to ask
+    // the computer for when it was handed over whole.
     readonly lifetime?: AbortSignal | undefined;
+    // Whether deploys are handed over whole to a computer that can take them (operations.ts HANDS_OVER).
+    readonly handsOver?: boolean | undefined;
+    readonly pace?: Pace | undefined;
+    readonly now?: (() => number) | undefined;
+    readonly log?: ((message: string) => void) | undefined;
+}
+
+// What a deploy handed over whole asks the engine for, and tells it while it goes.
+export interface Handing {
+    // What the computer is to go back to by itself, and the deploy that was; undefined for a stack that does not ask for it.
+    readonly back: (deviceId: string, spec: StackSpec) => Promise<{ readonly id: string; readonly to: OperationBackWire } | undefined>;
+    // Written down before the first call, so a restart asks for it by its id whatever became of that call.
+    readonly opened: (deviceId: string, backTo: string | undefined) => Promise<void>;
+    // It is driven from here after all, so a restart will not know how it ended: written down before that call too.
+    readonly driven: () => Promise<void>;
+    // The computer has it, and needs nobody here to finish it.
+    readonly taken: () => void;
+    readonly goingBack: (failed: Attempted) => Promise<void>;
 }
 
 // How an attempt came out: the fields the record ends with, the stack as its commit declares it (once read), and
@@ -29,13 +59,18 @@ export interface Attempted {
     readonly spec?: StackSpec | undefined;
     readonly brokenOnMachine: boolean;
     readonly interrupted?: boolean;
+    // (2026-12-31) Of a deploy handed over whole: what its record says of the operation once all of it is written ("open" for
+    // one that is still to be asked after), how the computer went back by itself, and what lets the computer forget it.
+    readonly operation?: DeployRecord["operation"] | "open";
+    readonly wentBack?: WentBackWire | undefined;
+    readonly letGo?: (() => Promise<void>) | undefined;
 }
 
 // The record's caps: an error's head, an output's tail.
 const ERROR_MAX = 4000;
 const OUTPUT_MAX = 20_000;
-const clipped = (text: string): string => (text.length > ERROR_MAX ? `${text.slice(0, ERROR_MAX - 1)}…` : text);
-const tailOf = (text: string): string => (text.length > OUTPUT_MAX ? text.slice(-OUTPUT_MAX) : text);
+export const clipped = (text: string): string => (text.length > ERROR_MAX ? `${text.slice(0, ERROR_MAX - 1)}…` : text);
+export const tailOf = (text: string): string => (text.length > OUTPUT_MAX ? text.slice(-OUTPUT_MAX) : text);
 
 const refusedWith = (error: string, spec?: StackSpec, secretNames?: readonly string[], deviceId?: string): Attempted => ({
     fields: {
@@ -56,7 +91,7 @@ export const listedNames = (names: readonly string[]): string => {
 
 // The stack as the record's commit declares it, or the refusal saying why there is none.
 type Declared = { readonly spec: StackSpec } | { readonly refusal: string };
-const declaredAt = async (deps: Pick<RunDeps, "root" | "git">, record: DeployRecord): Promise<Declared> => {
+export const declaredAt = async (deps: Pick<RunDeps, "root" | "git">, record: Pick<DeployRecord, "repo" | "stack" | "commit">): Promise<Declared> => {
     const at = `"${record.repo}" at ${record.commit.slice(0, 12)}`;
     let dir: string;
     try {
@@ -149,9 +184,94 @@ const inputOf = (spec: StackSpec, record: DeployRecord, adopt: boolean): Managed
     };
 };
 
+// Where a deploy went and what it read, for the answer's fields.
+interface Sent {
+    readonly id: string;
+    readonly spec: StackSpec | undefined;
+    readonly secretNames: readonly string[];
+}
+
+const cameUp = ({ id, spec, secretNames }: Sent, result: ManagedDeployResultWire): Attempted => ({
+    fields: {
+        outcome: "succeeded",
+        deviceId: id,
+        secretNames: result.secretNames.length > 0 ? [...result.secretNames].sort() : [...secretNames],
+        ...(Object.keys(result.secretMarks).length === 0 ? {} : { secretMarks: { ...result.secretMarks } }),
+        ...(result.digests === undefined ? {} : { digests: result.digests }),
+        ...(result.envDigest === undefined ? {} : { envDigest: result.envDigest }),
+        ...(result.healthySeconds === undefined ? {} : { healthySeconds: result.healthySeconds }),
+        outputTail: tailOf(result.output),
+    },
+    spec,
+    brokenOnMachine: false,
+});
+
+const failedWith = ({ id, spec, secretNames }: Sent, error: string, brokenOnMachine: boolean): Attempted => ({
+    fields: { outcome: "failed", error: clipped(error), secretNames: [...secretNames], deviceId: id },
+    spec,
+    brokenOnMachine,
+});
+
+const INTERRUPTED: Attempted = { fields: { outcome: "running" }, brokenOnMachine: false, interrupted: true };
+
+// A deploy driven from here, by how the daemon's call ended.
+const drivenTo = (deps: RunDeps, sent: Sent, outcome: ManagedOutcome): Attempted => {
+    if (deps.lifetime?.aborted === true && outcome.kind !== "deployed") {
+        return { ...INTERRUPTED, spec: sent.spec };
+    }
+    switch (outcome.kind) {
+        case "deployed":
+            return cameUp(sent, outcome.result);
+        case "refused":
+            return refusedWith(outcome.predates ? SANDBOX_PREDATES_MANAGED : outcome.error, sent.spec, sent.secretNames, sent.id);
+        default:
+            return failedWith(sent, outcome.error, outcome.kind === "machine");
+    }
+};
+
+const NEVER_BEGUN = "The computer stopped before it had begun this deploy, so nothing was changed there: deploy again.";
+
+// How a deploy handed over whole stood when it was last asked after, as an attempt.
+const operatedTo = (deps: RunDeps, sent: Sent, stood: Stood, backTo: string | undefined, letGo: () => Promise<void>): Attempted => {
+    const operation = (stands: "lost" | "settled"): Attempted["operation"] => ({ stands, ...(backTo === undefined ? {} : { backTo }) });
+    switch (stood.kind) {
+        case "interrupted":
+            return { ...INTERRUPTED, spec: sent.spec };
+        case "driven":
+            return { ...drivenTo(deps, sent, stood.outcome), operation: operation("settled") };
+        case "never":
+            return { ...failedWith(sent, stood.error ?? NEVER_BEGUN, false), operation: operation("settled") };
+        case "lost":
+            return { ...failedWith(sent, stood.error, false), operation: operation("lost") };
+        case "over": {
+            const { result } = stood;
+            const how = result.operation?.state === "succeeded" ? cameUp(sent, result) : failedWith(sent, result.operation?.error ?? "The deploy failed.", true);
+            return { ...how, operation: operation("settled"), wentBack: result.operation?.back, letGo };
+        }
+    }
+};
+
+const operateDeps = (deps: RunDeps): OperateDeps => ({ daemon: deps.daemon, lifetime: deps.lifetime, pace: deps.pace ?? PACE, now: deps.now ?? Date.now, log: deps.log ?? (() => {}) });
+
+// Handed over, or asked after from where it stands, and waited for to its end.
+const operatedFrom = async (deps: RunDeps, sent: Sent, record: DeployRecord, first: "start" | "follow", handed: Pick<Handed, "input" | "back">, handing: Pick<Handing, "taken" | "driven" | "goingBack">, backTo: string | undefined, patienceMs?: number) => {
+    const whole: Handed = {
+        device: sent.id,
+        stack: record.stack,
+        id: record.id,
+        ...handed,
+        taken: handing.taken,
+        driven: handing.driven,
+        goingBack: async (result) => await handing.goingBack(failedWith(sent, result.operation?.error ?? "The deploy failed.", true)),
+    };
+    const stood = await operate(operateDeps(deps), whole, first, patienceMs);
+    return { stood, tried: operatedTo(deps, sent, stood, backTo, async () => await collect(operateDeps(deps), whole)) };
+};
+
 // The attempt. `firstHere`: no deploy of this stack from this sandbox has succeeded yet, which is when an unmanaged
-// project of its name is taken over rather than refused.
-export const attemptDeploy = async (deps: RunDeps, record: DeployRecord, firstHere: boolean): Promise<Attempted> => {
+// project of its name is taken over rather than refused. `handing`: how the engine hears of a deploy handed over whole;
+// without it every deploy is driven from here.
+export const attemptDeploy = async (deps: RunDeps, record: DeployRecord, firstHere: boolean, handing?: Handing): Promise<Attempted> => {
     const declared = await declaredAt(deps, record);
     if ("refusal" in declared) {
         return refusedWith(declared.refusal);
@@ -186,35 +306,38 @@ export const attemptDeploy = async (deps: RunDeps, record: DeployRecord, firstHe
             ? refusedWith(listed.error, spec, secretNames, id)
             : { fields: { outcome: "failed", error: clipped(listed.error), deviceId: id }, spec, brokenOnMachine: false };
     }
-    const outcome = await deps.daemon.deployManaged(id, spec.name, inputOf(spec, record, firstHere && listed.unmanaged), deps.lifetime);
-    if (deps.lifetime?.aborted === true && outcome.kind !== "deployed") {
-        return { fields: { outcome: "running" }, spec, brokenOnMachine: false, interrupted: true };
+    const sent: Sent = { id, spec, secretNames };
+    const input = inputOf(spec, record, firstHere && listed.unmanaged);
+    if (handing === undefined || deviceCan(resolved.row, DEVICE_FEATURE_STACKS_OPERATIONS) !== true) {
+        await handing?.driven();
+        return drivenTo(deps, sent, await deps.daemon.deployManaged(id, spec.name, input, deps.lifetime));
     }
-    switch (outcome.kind) {
-        case "deployed": {
-            const { result } = outcome;
-            return {
-                fields: {
-                    outcome: "succeeded",
-                    deviceId: id,
-                    secretNames: result.secretNames.length > 0 ? [...result.secretNames].sort() : secretNames,
-                    ...(Object.keys(result.secretMarks).length === 0 ? {} : { secretMarks: { ...result.secretMarks } }),
-                    ...(result.digests === undefined ? {} : { digests: result.digests }),
-                    ...(result.envDigest === undefined ? {} : { envDigest: result.envDigest }),
-                    ...(result.healthySeconds === undefined ? {} : { healthySeconds: result.healthySeconds }),
-                    outputTail: tailOf(result.output),
-                },
-                spec,
-                brokenOnMachine: false,
-            };
-        }
-        case "refused":
-            return refusedWith(outcome.predates ? SANDBOX_PREDATES_MANAGED : outcome.error, spec, secretNames, id);
-        default:
-            return {
-                fields: { outcome: "failed", error: clipped(outcome.error), secretNames, deviceId: id },
-                spec,
-                brokenOnMachine: outcome.kind === "machine",
-            };
+    const back = await handing.back(id, spec);
+    await handing.opened(id, back?.id);
+    return (await operatedFrom(deps, sent, record, "start", { input, back: back?.to }, handing, back?.id)).tried;
+};
+
+// How long after it was handed over a deploy the computer forgot is handed over again. Past it, whoever pressed Deploy has
+// moved on, and what would go now is not what they saw go.
+const AGAIN_WITHIN_MS = 60 * 60_000;
+
+/** A deploy an earlier run of this backend handed over, asked for by its id. The computer that has none of it is given it
+    again, while it is recent and `again` allows; a computer that cannot be asked is asked again for `patienceMs`. */
+export const resumeDeploy = async (deps: RunDeps, record: DeployRecord, firstHere: boolean, handing: Handing, { again, patienceMs }: { readonly again: boolean; readonly patienceMs?: number }): Promise<Attempted> => {
+    const start = async (): Promise<Attempted> => await attemptDeploy(deps, record, firstHere, deps.handsOver === true ? handing : undefined);
+    if (record.deviceId === undefined && again) {
+        // Stopped before the computer was asked for anything at all.
+        return await start();
     }
+    const declared = await declaredAt(deps, record);
+    const spec = "spec" in declared ? declared.spec : undefined;
+    const sent: Sent = { id: record.deviceId ?? record.device, spec, secretNames: spec === undefined ? [] : stackSecretNames(spec) };
+    // Asking needs no more of the stack than which one it is; the rest only says what to call a secret in what was printed.
+    const input = spec === undefined ? { repo: record.repo, commit: record.commit, mode: "images" as const } : inputOf(spec, record, false);
+    const { stood, tried } = await operatedFrom(deps, sent, record, "follow", { input }, handing, record.operation?.backTo, patienceMs);
+    const now = (deps.now ?? Date.now)();
+    if (stood.kind === "never" && again && now - Date.parse(record.startedAt ?? record.queuedAt) < AGAIN_WITHIN_MS) {
+        return await start();
+    }
+    return tried;
 };

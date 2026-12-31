@@ -44,7 +44,7 @@ export type DaemonRequest = (path: string, init?: RequestInit) => Promise<Respon
 // - `lost`: 502, 500, a timeout, the link dropping: it may or may not have run, so nothing is rolled back.
 export type ManagedOutcome =
     | { readonly kind: "deployed"; readonly result: ManagedDeployResultWire }
-    | { readonly kind: "refused"; readonly error: string; readonly predates: boolean }
+    | { readonly kind: "refused"; readonly error: string; readonly predates: boolean; readonly status: number }
     | { readonly kind: "machine" | "lost"; readonly error: string };
 
 const REFUSED_STATUSES = new Set([400, 403, 404, 409, 412]);
@@ -55,7 +55,7 @@ export const managedOutcomeOf = (status: number, body: string): ManagedOutcome =
         return { kind: "machine", error: refusal.message };
     }
     if (REFUSED_STATUSES.has(status)) {
-        return { kind: "refused", error: refusal.message, predates: refusal.bare };
+        return { kind: "refused", error: refusal.message, predates: refusal.bare, status };
     }
     return { kind: "lost", error: refusal.message };
 };

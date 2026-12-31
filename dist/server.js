@@ -2,10 +2,9 @@ import { basename, join, relative, sep } from "node:path";
 import { execFile } from "node:child_process";
 import { access, readFile, readdir, realpath } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
-//#region node_modules/.pnpm/@intentic+base@1.484.0/node_modules/@intentic/base/dist/errors.js
+// node_modules/.pnpm/@intentic+base@1.484.0/node_modules/@intentic/base/dist/errors.js
 var errorMessage = (error) => error instanceof Error ? error.message : String(error);
-//#endregion
-//#region node_modules/.pnpm/@orpc+shared@1.15.1/node_modules/@orpc/shared/dist/index.mjs
+// node_modules/.pnpm/@orpc+shared@1.15.1/node_modules/@orpc/shared/dist/index.mjs
 function resolveMaybeOptionalOptions(rest) {
 	return rest[0] ?? {};
 }
@@ -239,8 +238,7 @@ function tryDecodeURIComponent(value) {
 		return value;
 	}
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+client@1.15.1/node_modules/@orpc/client/dist/shared/client.lSRQX-Yb.mjs
+// node_modules/.pnpm/@orpc+client@1.15.1/node_modules/@orpc/client/dist/shared/client.lSRQX-Yb.mjs
 var ORPC_CLIENT_PACKAGE_NAME = "@orpc/client";
 var ORPC_CLIENT_PACKAGE_VERSION = "1.15.1";
 var COMMON_ORPC_ERROR_DEFS = {
@@ -405,8 +403,7 @@ function createORPCErrorFromJson(json, options = {}) {
 		...json
 	});
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+standard-server@1.15.1/node_modules/@orpc/standard-server/dist/index.mjs
+// node_modules/.pnpm/@orpc+standard-server@1.15.1/node_modules/@orpc/standard-server/dist/index.mjs
 var EventEncoderError = class extends TypeError {};
 var EventDecoderError = class extends TypeError {};
 var ErrorEvent = class extends Error {
@@ -616,8 +613,7 @@ function flattenHeader(header) {
 	if (header.length === 0) return;
 	return header.join(", ");
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+client@1.15.1/node_modules/@orpc/client/dist/shared/client.BLtwTQUg.mjs
+// node_modules/.pnpm/@orpc+client@1.15.1/node_modules/@orpc/client/dist/shared/client.BLtwTQUg.mjs
 function mapEventIterator(iterator, maps) {
 	const mapError = async (error) => {
 		let mappedError = await maps.error(error);
@@ -652,8 +648,7 @@ function mapEventIterator(iterator, maps) {
 		}
 	});
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+standard-server-fetch@1.15.1/node_modules/@orpc/standard-server-fetch/dist/index.mjs
+// node_modules/.pnpm/@orpc+standard-server-fetch@1.15.1/node_modules/@orpc/standard-server-fetch/dist/index.mjs
 function toEventIterator(stream, options = {}) {
 	const reader = (stream?.pipeThrough(new TextDecoderStream()).pipeThrough(new EventDecoderStream()))?.getReader();
 	let span;
@@ -879,21 +874,18 @@ function toFetchResponse(response, options = {}) {
 		status: response.status
 	});
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/shared/server.DZ5BIITo.mjs
+// node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/shared/server.DZ5BIITo.mjs
 function resolveFriendlyStandardHandleOptions(options) {
 	return {
 		...options,
 		context: options.context ?? {}
 	};
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+client@1.15.1/node_modules/@orpc/client/dist/shared/client.B4gi67kE.mjs
+// node_modules/.pnpm/@orpc+client@1.15.1/node_modules/@orpc/client/dist/shared/client.B4gi67kE.mjs
 function toHttpPath(path) {
 	return `/${path.map(encodeURIComponent).join("/")}`;
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+contract@1.15.1/node_modules/@orpc/contract/dist/shared/contract.D_dZrO__.mjs
+// node_modules/.pnpm/@orpc+contract@1.15.1/node_modules/@orpc/contract/dist/shared/contract.D_dZrO__.mjs
 var ValidationError = class extends Error {
 	issues;
 	data;
@@ -957,8 +949,7 @@ function isContractProcedure(item) {
 	if (item instanceof ContractProcedure) return true;
 	return (typeof item === "object" || typeof item === "function") && item !== null && "~orpc" in item && typeof item["~orpc"] === "object" && item["~orpc"] !== null && "errorMap" in item["~orpc"] && "route" in item["~orpc"] && "meta" in item["~orpc"];
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+contract@1.15.1/node_modules/@orpc/contract/dist/index.mjs
+// node_modules/.pnpm/@orpc+contract@1.15.1/node_modules/@orpc/contract/dist/index.mjs
 function mergeMeta(meta1, meta2) {
 	return {
 		...meta1,
@@ -1169,8 +1160,7 @@ function fallbackContractConfig(key, value) {
 	if (value === void 0) return DEFAULT_CONFIG$1[key];
 	return value;
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/shared/server.DEBcqOjg.mjs
+// node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/shared/server.DEBcqOjg.mjs
 var LAZY_SYMBOL = Symbol("ORPC_LAZY_SYMBOL");
 function lazy$1(loader, meta = {}) {
 	return { [LAZY_SYMBOL]: {
@@ -1449,8 +1439,7 @@ function createContractedProcedure(procedure, contract) {
 		meta: contract["~orpc"].meta
 	});
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/shared/server.CMf4nKky.mjs
+// node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/shared/server.CMf4nKky.mjs
 var CompositeStandardHandlerPlugin = class {
 	plugins;
 	constructor(plugins = []) {
@@ -1537,8 +1526,7 @@ var StandardHandler = class {
 		});
 	}
 };
-//#endregion
-//#region node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/adapters/fetch/index.mjs
+// node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/adapters/fetch/index.mjs
 var CompositeFetchHandlerPlugin = class extends CompositeStandardHandlerPlugin {
 	initRuntimeAdapter(options) {
 		for (const plugin of this.plugins) plugin.initRuntimeAdapter?.(options);
@@ -1569,8 +1557,7 @@ var FetchHandler = class {
 		});
 	}
 };
-//#endregion
-//#region node_modules/.pnpm/@orpc+openapi-client@1.15.1/node_modules/@orpc/openapi-client/dist/shared/openapi-client.t9fCAe3x.mjs
+// node_modules/.pnpm/@orpc+openapi-client@1.15.1/node_modules/@orpc/openapi-client/dist/shared/openapi-client.t9fCAe3x.mjs
 var StandardBracketNotationSerializer = class {
 	maxArrayIndex;
 	constructor(options = {}) {
@@ -1679,8 +1666,7 @@ function pushStyleArrayToObject(array) {
 	obj[""] = array.length === 1 ? array[0] : array;
 	return obj;
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+openapi-client@1.15.1/node_modules/@orpc/openapi-client/dist/shared/openapi-client.B2Q9qU5m.mjs
+// node_modules/.pnpm/@orpc+openapi-client@1.15.1/node_modules/@orpc/openapi-client/dist/shared/openapi-client.B2Q9qU5m.mjs
 var StandardOpenAPIJsonSerializer = class {
 	customSerializers;
 	constructor(options = {}) {
@@ -1755,8 +1741,7 @@ var StandardOpenAPISerializer = class {
 		return data;
 	}
 };
-//#endregion
-//#region node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/index.mjs
+// node_modules/.pnpm/@orpc+server@1.15.1/node_modules/@orpc/server/dist/index.mjs
 var DEFAULT_CONFIG = {
 	initialInputValidationIndex: 0,
 	initialOutputValidationIndex: 0,
@@ -2155,8 +2140,7 @@ function implement(contract, config = {}) {
 	} });
 	return impl;
 }
-//#endregion
-//#region node_modules/.pnpm/rou3@0.7.12/node_modules/rou3/dist/index.mjs
+// node_modules/.pnpm/rou3@0.7.12/node_modules/rou3/dist/index.mjs
 var NullProtoObj = /* @__PURE__ */ (() => {
 	const e = function() {};
 	return e.prototype = Object.create(null), Object.freeze(e.prototype), e;
@@ -2320,8 +2304,7 @@ function _lookupTree(ctx, node, method, segments, index) {
 	}
 	if (node.wildcard && node.wildcard.methods) return node.wildcard.methods[method] || node.wildcard.methods[""];
 }
-//#endregion
-//#region node_modules/.pnpm/@orpc+openapi@1.15.1/node_modules/@orpc/openapi/dist/shared/openapi.DPiCV5hl.mjs
+// node_modules/.pnpm/@orpc+openapi@1.15.1/node_modules/@orpc/openapi/dist/shared/openapi.DPiCV5hl.mjs
 var StandardOpenAPICodec = class {
 	constructor(serializer, options = {}) {
 		this.serializer = serializer;
@@ -2491,15 +2474,13 @@ var StandardOpenAPIHandler = class extends StandardHandler {
 		super(router, matcher, codec, options);
 	}
 };
-//#endregion
-//#region node_modules/.pnpm/@orpc+openapi@1.15.1/node_modules/@orpc/openapi/dist/adapters/fetch/index.mjs
+// node_modules/.pnpm/@orpc+openapi@1.15.1/node_modules/@orpc/openapi/dist/adapters/fetch/index.mjs
 var OpenAPIHandler = class extends FetchHandler {
 	constructor(router, options = {}) {
 		super(new StandardOpenAPIHandler(router, options), options);
 	}
 };
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
 	const numericValues = Object.values(entries).filter((v) => typeof v === "number");
 	return Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -2927,6 +2908,7 @@ function hide(inst, key, value) {
 	return own(inst, key, value, false);
 }
 /** Adds members a table derives from the instance: each builds on first read and shadows as own data, and assignment shadows the same way, as when these were own properties. */
+/* @__NO_SIDE_EFFECTS__ */
 function derived(computes, table) {
 	for (const key in computes) {
 		const compute = computes[key];
@@ -3050,8 +3032,7 @@ function constantCatch(value) {
 	fn[CONSTANT_CATCH] = true;
 	return fn;
 }
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/core.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/core.js
 var _a$1;
 var _zodDesc = {
 	value: void 0,
@@ -3078,6 +3059,7 @@ function newError(Definition) {
 	}
 	return new Definition();
 }
+/* @__NO_SIDE_EFFECTS__ */
 function $constructor(name, initializer, proto, params) {
 	const zodProto = {};
 	function Internals(def) {
@@ -3156,8 +3138,7 @@ function config(newConfig) {
 	if (newConfig) Object.assign(globalConfig, newConfig);
 	return globalConfig;
 }
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/errors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/errors.js
 function _getMessage() {
 	const internals = this._zod;
 	internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -3208,8 +3189,7 @@ var initializer$1 = (inst, def) => {
 		});
 	}
 };
-var $ZodError = $constructor("$ZodError", initializer$1);
-$constructor("$ZodError", initializer$1, void 0, { Parent: Error });
+var $ZodError = /* @__PURE__ */ $constructor("$ZodError", initializer$1);
 /** Get-or-create `obj[key]` as an own data property. A path segment naming an inherited member
 * ("toString", "constructor") would otherwise read through to the prototype, and assigning
 * "__proto__" would hit the setter instead of creating a key. */
@@ -3272,8 +3252,7 @@ function formatError(error, mapper = (issue) => issue.message) {
 	processError(error);
 	return fieldErrors;
 }
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/parse.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
 	return {
 		callee: params?.callee ?? callee,
@@ -3475,8 +3454,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 	return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js
 /**
 * @deprecated CUID v1 is deprecated by its authors due to information leakage
 * (timestamps embedded in the id). Use {@link cuid2} instead.
@@ -3547,8 +3525,7 @@ var number$2 = /^-?\d+(?:\.\d+)?$/;
 var boolean$1 = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/checks.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /*@__PURE__*/ $constructor("$ZodCheck", (inst, def) => {
 	var _a;
 	inst._zod ?? (inst._zod = {});
@@ -3843,8 +3820,7 @@ var $ZodCheckOverwrite = /*@__PURE__*/ $constructor("$ZodCheckOverwrite", (inst,
 		payload.value = def.tx(payload.value);
 	};
 });
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/doc.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/doc.js
 var Doc = class {
 	constructor(args = [], closed = {}) {
 		this.content = [];
@@ -3877,15 +3853,13 @@ var Doc = class {
 		return new F(...Object.keys(this.closed), `return function (${this.args.join(", ")}) {\n${content.join("\n")}\n};`)(...Object.values(this.closed));
 	}
 };
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/versions.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/versions.js
 var version = {
 	major: 4,
 	minor: 6,
 	patch: 7
 };
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/schemas.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/schemas.js
 var $ZodType = /*@__PURE__*/ $constructor("$ZodType", (inst, def) => {
 	var _a;
 	inst ?? (inst = {});
@@ -5397,8 +5371,7 @@ function handleRefineResult(result, payload, input, inst) {
 		payload.issues.push(issue(_iss));
 	}
 }
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
 var $ZodCyclicError = class extends Error {
 	constructor() {
 		super(`Cannot parse a reference cycle that closes through a transform`);
@@ -5650,8 +5623,7 @@ function isBackEdge(ctx, value) {
 	const backEdges = ctx[STATE$1]?.backEdges;
 	return backEdges !== void 0 && isRef(value) && backEdges.has(value);
 }
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/en.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/en.js
 var error = () => {
 	const Sizable = {
 		string: {
@@ -5758,8 +5730,7 @@ var error = () => {
 function en_default() {
 	return { localeError: error() };
 }
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/registries.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/registries.js
 var _a;
 var $ZodRegistry = class {
 	constructor() {
@@ -5805,8 +5776,7 @@ function registry() {
 }
 (_a = globalThis).__zod_globalRegistry ?? (_a.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/api.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
 	if (def.checks) def.checks = [...def.checks];
 	return def;
@@ -6388,8 +6358,7 @@ function _stringbool(Classes, _params) {
 	codec._zod.bag.case = params.case ?? "insensitive";
 	return codec;
 }
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
 	for (const source of sources) for (const key of Reflect.ownKeys(source)) if (Object.prototype.propertyIsEnumerable.call(source, key)) assignProp(target, key, source[key]);
 	return target;
@@ -6832,8 +6801,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
 	extractDefs(ctx, schema);
 	return finalize(ctx, schema);
 };
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key, value) => {
 	if (agg[key] === void 0 || value > agg[key]) agg[key] = value;
 };
@@ -7286,8 +7254,7 @@ var lazyProcessor = (schema, ctx, _json, params) => {
 	const seen = ctx.seen.get(schema);
 	seen.ref = innerType;
 };
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/errors.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key, make) {
 	Object.defineProperty(proto, key, {
@@ -7336,8 +7303,7 @@ var initializer = (inst, issues) => {
 	});
 };
 var ZodRealError = /*@__PURE__*/ $constructor("ZodError", initializer, void 0, { Parent: Error });
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/parse.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/parse.js
 var parse = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -7350,8 +7316,7 @@ var safeEncode = /* @__PURE__ */ _safeEncode(ZodRealError);
 var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
 	if (!globalConfig.localeError) config(en_default());
 }
@@ -8259,13 +8224,11 @@ var stringbool = (...args) => /* @__PURE__ */ _stringbool({
 	Boolean: ZodBoolean,
 	String: ZodString
 }, ...args);
-//#endregion
-//#region node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
+// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
 function number(params) {
 	return /* @__PURE__ */ _coercedNumber(ZodNumber, params);
 }
-//#endregion
-//#region node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/ids/conversation-words.js
+// node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/ids/conversation-words.js
 var CONVERSATION_WORDS = `
 acorn alley almond alpaca amber anchor ant apple apron arena arrow aspen atlas atom attic aurora autumn avenue
 badge badger bag bagel bakery ball bamboo banana banjo banner barn barrel basil basket bay beach bean bear
@@ -8298,8 +8261,7 @@ towel tower town toy train tram tray tree trophy trout truck tub tuba tulip tuna
 twig valley van vase vine violet violin wafer waffle wagon wallet walnut walrus wave whale wheel willow
 wind winter wolf wood yak yard yogurt zebra zipper
 `.trim().split(/\s+/);
-//#endregion
-//#region node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/ids/conversation-ids.js
+// node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/ids/conversation-ids.js
 var TAIL_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz";
 var TAIL_LENGTH = 4;
 [...TAIL_ALPHABET];
@@ -8335,8 +8297,7 @@ var fixAttemptsOf = (base, agents) => {
 	return attempts.toSorted((left, right) => left.attempt - right.attempt);
 };
 var latestFixAttempt = (base, agents) => fixAttemptsOf(base, agents).at(-1);
-//#endregion
-//#region node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/schemas/agent-run-pick.js
+// node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/schemas/agent-run-pick.js
 var AgentHarnessSchema = _enum([
 	"native",
 	"claude-code",
@@ -8355,8 +8316,7 @@ var AgentRunPickSchema = object({
 	thinking: boolean().optional().describe("Whether this model reasons before it answers, where that is a choice it offers."),
 	fast: boolean().optional().describe("Ask for this model's work at a higher rate for a higher price. A request rather than a promise.")
 }).optional();
-//#endregion
-//#region src/deploysWire.ts
+// src/deploysWire.ts
 var DeployOutcomeWireSchema = _enum([
 	"queued",
 	"running",
@@ -8455,6 +8415,19 @@ var StackGrantsWireSchema = looseObject({ grants: array(looseObject({
 	grantedBy: string().optional(),
 	grantedAt: string().optional()
 })).default([]) });
+var ManagedOperationResultWireSchema = looseObject({
+	id: string(),
+	state: string(),
+	error: string().optional(),
+	back: looseObject({
+		ok: boolean(),
+		output: string().optional(),
+		error: string().optional(),
+		digests: record(string(), string()).optional(),
+		envDigest: string().optional(),
+		healthySeconds: number$1().optional()
+	}).optional()
+});
 var ManagedDeployResultWireSchema = looseObject({
 	stack: string().optional(),
 	commit: string().optional(),
@@ -8464,7 +8437,8 @@ var ManagedDeployResultWireSchema = looseObject({
 	envDigest: string().optional(),
 	healthySeconds: number$1().optional(),
 	secretNames: array(string()).default([]),
-	secretMarks: record(string(), string()).default({})
+	secretMarks: record(string(), string()).default({}),
+	operation: ManagedOperationResultWireSchema.optional()
 });
 var HostStatsWireSchema = looseObject({
 	disks: array(looseObject({
@@ -8568,8 +8542,7 @@ var readAnswer = async (response, schema) => {
 	if (!response.ok) throw refusalOf$1(response.status, text);
 	return schema.parse(text === "" ? {} : JSON.parse(text));
 };
-//#endregion
-//#region src/contract.ts
+// src/contract.ts
 var DeployStateSchema = _enum([
 	"running",
 	"deploying",
@@ -8915,14 +8888,12 @@ var PipelinesResponseSchema = object({ pipelines: array(object({
 	}).optional(),
 	stages: array(PipelineStageSchema)
 })).default([]) });
-//#endregion
-//#region node_modules/.pnpm/@intentic+base@1.484.0/node_modules/@intentic/base/dist/text/plain-text.js
+// node_modules/.pnpm/@intentic+base@1.484.0/node_modules/@intentic/base/dist/text/plain-text.js
 var ANSI = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
 var CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
 var lastFrame = (line) => line.split("\r").findLast((frame) => frame !== "") ?? "";
 var plainText = (output) => output.replace(ANSI, "").split("\n").map(lastFrame).join("\n").replace(CONTROL, "");
-//#endregion
-//#region node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/policy/failure-codes.js
+// node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/policy/failure-codes.js
 var FAILURE_CODES = {
 	"session-not-found": {
 		kind: "cutShort",
@@ -9128,8 +9099,7 @@ discriminatedUnion("kind", [
 	})
 ]);
 var awaitsWake = (agent) => agent.awaitingWake === true;
-//#endregion
-//#region node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/state/fix-stance.js
+// node_modules/.pnpm/@intentic+sandbox-contract@1.484.0/node_modules/@intentic/sandbox-contract/dist/state/fix-stance.js
 var needsYou = (said, label, hint) => ({
 	kind: "needs-you",
 	said,
@@ -9288,8 +9258,7 @@ var fixStance = (agent) => {
 	}
 	return ended$1(agent);
 };
-//#endregion
-//#region src/server/board-agents.ts
+// src/server/board-agents.ts
 var problemId = (connection, stack, kind) => `deploy-${kind === "fix" ? "fix" : "env"}-${stack.replaceAll(/[^a-zA-Z0-9-]/gu, "-").slice(0, 32)}-${fnvDigest(`${connection}\n${stack}`)}`;
 var selectedLogs = (lines) => {
 	const text = plainText(lines ?? "").trimEnd();
@@ -9333,8 +9302,7 @@ var boardAgents = (desk, { roster, log }) => ({
 		}));
 	}
 });
-//#endregion
-//#region src/server/contract.ts
+// src/server/contract.ts
 var OkSchema = object({ ok: literal(true) });
 var komodoContract = {
 	overview: oc.route({
@@ -9455,8 +9423,7 @@ var deploymentsContract = {
 	...deviceContract,
 	...environmentsContract
 };
-//#endregion
-//#region src/server/engine/devices.ts
+// src/server/engine/devices.ts
 var ENVIRONMENT_SEPARATOR = "::";
 var NATIVE = "native";
 var resolveDevice = (named, rows) => {
@@ -9486,8 +9453,7 @@ var deviceProblems = (named, resolved) => {
 	return NEEDED.filter(([feature]) => deviceCan(resolved.row, feature) === false).map(([, to]) => `The agent on "${resolved.id}" is too old to ${to}: update it there (\`intentic-machine upgrade\`, or Update on its Devices card).`);
 };
 var deviceOnline = (resolved) => resolved.row?.online !== false;
-//#endregion
-//#region src/server/native-overview.ts
+// src/server/native-overview.ts
 var ServiceSchema = looseObject({
 	service: string(),
 	container: string(),
@@ -9656,8 +9622,7 @@ var foldStates = (memory, device, resources, at, quiet = /* @__PURE__ */ new Set
 		alerts: alerts.slice(0, 50)
 	};
 };
-//#endregion
-//#region src/server/stack-lists.ts
+// src/server/stack-lists.ts
 /** How old a list the badge takes may be: as long as its own poll, so what it shows is two minutes old at most. */
 var GLANCE_STACKS_MS = 6e4;
 var stackLists = (now = Date.now) => {
@@ -9679,8 +9644,7 @@ var stackLists = (now = Date.now) => {
 		changing: (device, change) => change.finally(() => held.delete(device))
 	};
 };
-//#endregion
-//#region src/server/device-daemon.ts
+// src/server/device-daemon.ts
 var READ_DEADLINE_MS$1 = 6e4;
 var HOST_STATS_DEADLINE_MS = 3e3;
 var OP_DEADLINE_MS$1 = 6e5;
@@ -9750,8 +9714,7 @@ var daemonDevices = (api, now = Date.now, lists = stackLists(now)) => {
 		sandboxes: async (device, maxAgeMs) => sandboxesOf(device, await listed(maxAgeMs))
 	};
 };
-//#endregion
-//#region src/server/komodo-repos.ts
+// src/server/komodo-repos.ts
 var COMPOSE_NAMES = [
 	"compose.yaml",
 	"compose.yml",
@@ -9807,8 +9770,7 @@ var repoLinks = async (deps, repoDirs, stacks, links) => {
 	}
 	return found;
 };
-//#endregion
-//#region src/server/device-board.ts
+// src/server/device-board.ts
 var LOG_TAIL$1 = 200;
 var OPS = {
 	deploy: "up",
@@ -10010,8 +9972,7 @@ var deviceBoard = (deps) => {
 		diff: (device, stack, service) => gateway(deps.daemon.diff(device, stack, service))
 	};
 };
-//#endregion
-//#region src/server/device-operations.ts
+// src/server/device-operations.ts
 var KEPT = 20;
 var OperationBusy = class extends Error {};
 var deviceOperations = ({ now = Date.now, hold } = {}) => {
@@ -10056,8 +10017,7 @@ var deviceOperations = ({ now = Date.now, hold } = {}) => {
 		}
 	};
 };
-//#endregion
-//#region src/server/engine/daemon.ts
+// src/server/engine/daemon.ts
 var REFUSED_STATUSES = /* @__PURE__ */ new Set([
 	400,
 	403,
@@ -10074,7 +10034,8 @@ var managedOutcomeOf = (status, body) => {
 	if (REFUSED_STATUSES.has(status)) return {
 		kind: "refused",
 		error: refusal.message,
-		predates: refusal.bare
+		predates: refusal.bare,
+		status
 	};
 	return {
 		kind: "lost",
@@ -10166,8 +10127,7 @@ var daemonDeploys = (request, lifetime, lists = stackLists()) => {
 		}
 	};
 };
-//#endregion
-//#region src/server/engine/doc.ts
+// src/server/engine/doc.ts
 var stateDoc = (api, path, schema, fallback) => {
 	const document = api.document(path, {
 		parse: (raw) => {
@@ -10181,8 +10141,7 @@ var stateDoc = (api, path, schema, fallback) => {
 		update: (change) => document.update(change)
 	};
 };
-//#endregion
-//#region src/server/discover.ts
+// src/server/discover.ts
 var IGNORED = /* @__PURE__ */ new Set([
 	"node_modules",
 	"dist",
@@ -10227,8 +10186,7 @@ var discoverRepoDirs = async (root) => {
 	return repos.toSorted();
 };
 var readFileOrUndefined = (path) => readFile(path, "utf8").catch(() => void 0);
-//#endregion
-//#region src/server/engine/manifest.ts
+// src/server/engine/manifest.ts
 var STACKS_MANIFEST_PATH = ".intentic/stacks.json";
 var StackNameSchema = string().regex(/^[a-z0-9][a-z0-9_-]{0,62}$/u, "lowercase letters, digits, dash and underscore, starting with a letter or digit, at most 63");
 var ComposeFilePathSchema = string().min(1).max(300).regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+$/u, "a path inside the repository, like docker-compose.yml or deploy/compose.yaml");
@@ -10342,8 +10300,7 @@ var misplacedSecrets = (spec) => {
 	}
 	return refusals;
 };
-//#endregion
-//#region src/server/engine/git.ts
+// src/server/engine/git.ts
 var GitFailed = class extends Error {
 	code;
 	constructor(message, code) {
@@ -10522,8 +10479,7 @@ var holds = async (dir, descendant, ancestor, git = runGit) => {
 		descendant
 	]).then(() => true, (error) => error instanceof GitFailed && error.code === 1 ? false : "unknown");
 };
-//#endregion
-//#region src/server/engine/events.ts
+// src/server/engine/events.ts
 var AUTHOR = {
 	id: "deploys",
 	name: "Deploys"
@@ -10633,8 +10589,7 @@ var hostLowMessageOf = (event, at = /* @__PURE__ */ new Date()) => {
 		}
 	};
 };
-//#endregion
-//#region src/server/engine/records.ts
+// src/server/engine/records.ts
 var DeployTriggerKindSchema = _enum([
 	"manual",
 	"ci",
@@ -10681,7 +10636,15 @@ var DeployRecordSchema = object({
 	rolledBackTo: string().optional(),
 	error: string().max(4e3).optional(),
 	outputTail: string().max(2e4).optional(),
-	forgeUrl: string().optional()
+	forgeUrl: string().optional(),
+	operation: object({
+		stands: _enum([
+			"open",
+			"lost",
+			"settled"
+		]),
+		backTo: string().optional()
+	}).optional()
 });
 var StackHealthStateSchema = _enum([
 	"running",
@@ -10767,8 +10730,127 @@ var deploysStore = (file) => ({
 		return changed;
 	}
 });
-//#endregion
-//#region src/server/engine/run.ts
+var PACE = {
+	pauseMs: 2e3,
+	pauseMaxMs: 6e4,
+	patienceMs: 54e5
+};
+var STARTS_MAX = 3;
+var paused = (ms, lifetime) => new Promise((resolve) => {
+	const done = () => {
+		clearTimeout(timer);
+		lifetime?.removeEventListener("abort", done);
+		resolve();
+	};
+	const timer = setTimeout(done, ms);
+	lifetime?.addEventListener("abort", done, { once: true });
+});
+var isOver = (state) => state === "succeeded" || state === "failed";
+/** The operation, from handing it over (`start`) or from wherever it stands (`follow`) to its end. `patienceMs` of 0 asks
+once. */
+var operate = async (deps, handed, first, patienceMs = deps.pace.patienceMs) => {
+	const { device, stack, id, input } = handed;
+	const until = deps.now() + patienceMs;
+	let ask = first;
+	let starts = 0;
+	let mayHold = first === "follow";
+	let pause = deps.pace.pauseMs;
+	let last = "The sandbox did not say how the deploy stands on the computer.";
+	for (;;) {
+		starts += ask === "start" ? 1 : 0;
+		const operation = {
+			id,
+			ask,
+			...ask === "start" && handed.back !== void 0 ? { back: handed.back } : {}
+		};
+		const askedAt = deps.now();
+		const outcome = await deps.daemon.deployManaged(device, stack, {
+			...input,
+			operation
+		}, deps.lifetime);
+		if (deps.lifetime?.aborted === true && outcome.kind !== "deployed") return { kind: "interrupted" };
+		if (outcome.kind === "deployed") {
+			const { result } = outcome;
+			const stands = result.operation;
+			if (stands === void 0) return {
+				kind: "driven",
+				outcome
+			};
+			if (isOver(stands.state)) {
+				handed.taken();
+				return {
+					kind: "over",
+					result
+				};
+			}
+			if (stands.state === "unknown") {
+				if (first === "follow" || starts >= STARTS_MAX) return {
+					kind: "never",
+					error: mayHold && first === "start" ? last : void 0
+				};
+				ask = "start";
+				mayHold = false;
+				continue;
+			}
+			handed.taken();
+			if (stands.state === "going-back") await handed.goingBack(result);
+			ask = "follow";
+			mayHold = true;
+			pause = deps.pace.pauseMs;
+			if (deps.now() >= until) return {
+				kind: "lost",
+				error: last
+			};
+			await paused(Math.max(0, pause - (deps.now() - askedAt)), deps.lifetime);
+			if (deps.lifetime?.aborted === true) return { kind: "interrupted" };
+			continue;
+		}
+		if (outcome.kind === "machine" || outcome.kind === "refused" && !mayHold) {
+			if (outcome.kind === "refused" && outcome.status === 400 && starts === 1) {
+				deps.log(`deploys: ${stack} on ${device} is driven from here, as before: this sandbox hands no deploy over (${outcome.error.split("\n")[0]?.slice(0, 200) ?? ""})`);
+				await handed.driven();
+				return {
+					kind: "driven",
+					outcome: await deps.daemon.deployManaged(device, stack, input, deps.lifetime)
+				};
+			}
+			return {
+				kind: "driven",
+				outcome
+			};
+		}
+		last = outcome.error;
+		if (outcome.kind === "refused" && outcome.status === 400) return {
+			kind: "lost",
+			error: last
+		};
+		mayHold = true;
+		ask = "follow";
+		if (deps.now() + pause > until) return {
+			kind: "lost",
+			error: last
+		};
+		await paused(pause, deps.lifetime);
+		if (deps.lifetime?.aborted === true) return { kind: "interrupted" };
+		pause = Math.min(pause * 2, deps.pace.pauseMaxMs);
+	}
+};
+/** Tells the computer its answer was kept, so it can forget it. One that does not hear it forgets by itself, after months. */
+var collect = async (deps, { device, stack, id, input }) => {
+	try {
+		const outcome = await deps.daemon.deployManaged(device, stack, {
+			...input,
+			operation: {
+				id,
+				ask: "collect"
+			}
+		}, deps.lifetime);
+		if (outcome.kind !== "deployed" && deps.lifetime?.aborted !== true) deps.log(`deploys: ${id} on ${device} was not let go of there: ${outcome.error.split("\n")[0]?.slice(0, 200) ?? ""}`);
+	} catch (error) {
+		deps.log(`deploys: ${id} on ${device} was not let go of there: ${errorMessage(error)}`);
+	}
+};
+// src/server/engine/run.ts
 var ERROR_MAX = 4e3;
 var OUTPUT_MAX = 2e4;
 var clipped = (text) => text.length > ERROR_MAX ? `${text.slice(0, 3999)}…` : text;
@@ -10871,7 +10953,104 @@ var inputOf = (spec, record, adopt) => {
 		reason
 	};
 };
-var attemptDeploy = async (deps, record, firstHere) => {
+var cameUp = ({ id, spec, secretNames }, result) => ({
+	fields: {
+		outcome: "succeeded",
+		deviceId: id,
+		secretNames: result.secretNames.length > 0 ? [...result.secretNames].sort() : [...secretNames],
+		...Object.keys(result.secretMarks).length === 0 ? {} : { secretMarks: { ...result.secretMarks } },
+		...result.digests === void 0 ? {} : { digests: result.digests },
+		...result.envDigest === void 0 ? {} : { envDigest: result.envDigest },
+		...result.healthySeconds === void 0 ? {} : { healthySeconds: result.healthySeconds },
+		outputTail: tailOf$1(result.output)
+	},
+	spec,
+	brokenOnMachine: false
+});
+var failedWith = ({ id, spec, secretNames }, error, brokenOnMachine) => ({
+	fields: {
+		outcome: "failed",
+		error: clipped(error),
+		secretNames: [...secretNames],
+		deviceId: id
+	},
+	spec,
+	brokenOnMachine
+});
+var INTERRUPTED = {
+	fields: { outcome: "running" },
+	brokenOnMachine: false,
+	interrupted: true
+};
+var drivenTo = (deps, sent, outcome) => {
+	if (deps.lifetime?.aborted === true && outcome.kind !== "deployed") return {
+		...INTERRUPTED,
+		spec: sent.spec
+	};
+	switch (outcome.kind) {
+		case "deployed": return cameUp(sent, outcome.result);
+		case "refused": return refusedWith(outcome.predates ? SANDBOX_PREDATES_MANAGED : outcome.error, sent.spec, sent.secretNames, sent.id);
+		default: return failedWith(sent, outcome.error, outcome.kind === "machine");
+	}
+};
+var NEVER_BEGUN = "The computer stopped before it had begun this deploy, so nothing was changed there: deploy again.";
+var operatedTo = (deps, sent, stood, backTo, letGo) => {
+	const operation = (stands) => ({
+		stands,
+		...backTo === void 0 ? {} : { backTo }
+	});
+	switch (stood.kind) {
+		case "interrupted": return {
+			...INTERRUPTED,
+			spec: sent.spec
+		};
+		case "driven": return {
+			...drivenTo(deps, sent, stood.outcome),
+			operation: operation("settled")
+		};
+		case "never": return {
+			...failedWith(sent, stood.error ?? NEVER_BEGUN, false),
+			operation: operation("settled")
+		};
+		case "lost": return {
+			...failedWith(sent, stood.error, false),
+			operation: operation("lost")
+		};
+		case "over": {
+			const { result } = stood;
+			return {
+				...result.operation?.state === "succeeded" ? cameUp(sent, result) : failedWith(sent, result.operation?.error ?? "The deploy failed.", true),
+				operation: operation("settled"),
+				wentBack: result.operation?.back,
+				letGo
+			};
+		}
+	}
+};
+var operateDeps = (deps) => ({
+	daemon: deps.daemon,
+	lifetime: deps.lifetime,
+	pace: deps.pace ?? PACE,
+	now: deps.now ?? Date.now,
+	log: deps.log ?? (() => {})
+});
+var operatedFrom = async (deps, sent, record, first, handed, handing, backTo, patienceMs) => {
+	const whole = {
+		device: sent.id,
+		stack: record.stack,
+		id: record.id,
+		...handed,
+		taken: handing.taken,
+		driven: handing.driven,
+		goingBack: async (result) => await handing.goingBack(failedWith(sent, result.operation?.error ?? "The deploy failed.", true))
+	};
+	const stood = await operate(operateDeps(deps), whole, first, patienceMs);
+	return {
+		stood,
+		tried: operatedTo(deps, sent, stood, backTo, async () => await collect(operateDeps(deps), whole))
+	};
+};
+var attemptDeploy = async (deps, record, firstHere, handing) => {
 	const declared = await declaredAt(deps, record);
 	if ("refusal" in declared) return refusedWith(declared.refusal);
 	const { spec } = declared;
@@ -10895,46 +11074,45 @@ var attemptDeploy = async (deps, record, firstHere) => {
 		spec,
 		brokenOnMachine: false
 	};
-	const outcome = await deps.daemon.deployManaged(id, spec.name, inputOf(spec, record, firstHere && listed.unmanaged), deps.lifetime);
-	if (deps.lifetime?.aborted === true && outcome.kind !== "deployed") return {
-		fields: { outcome: "running" },
+	const sent = {
+		id,
 		spec,
-		brokenOnMachine: false,
-		interrupted: true
+		secretNames
 	};
-	switch (outcome.kind) {
-		case "deployed": {
-			const { result } = outcome;
-			return {
-				fields: {
-					outcome: "succeeded",
-					deviceId: id,
-					secretNames: result.secretNames.length > 0 ? [...result.secretNames].sort() : secretNames,
-					...Object.keys(result.secretMarks).length === 0 ? {} : { secretMarks: { ...result.secretMarks } },
-					...result.digests === void 0 ? {} : { digests: result.digests },
-					...result.envDigest === void 0 ? {} : { envDigest: result.envDigest },
-					...result.healthySeconds === void 0 ? {} : { healthySeconds: result.healthySeconds },
-					outputTail: tailOf$1(result.output)
-				},
-				spec,
-				brokenOnMachine: false
-			};
-		}
-		case "refused": return refusedWith(outcome.predates ? SANDBOX_PREDATES_MANAGED : outcome.error, spec, secretNames, id);
-		default: return {
-			fields: {
-				outcome: "failed",
-				error: clipped(outcome.error),
-				secretNames,
-				deviceId: id
-			},
-			spec,
-			brokenOnMachine: outcome.kind === "machine"
-		};
+	const input = inputOf(spec, record, firstHere && listed.unmanaged);
+	if (handing === void 0 || deviceCan(resolved.row, "stacks-operations") !== true) {
+		await handing?.driven();
+		return drivenTo(deps, sent, await deps.daemon.deployManaged(id, spec.name, input, deps.lifetime));
 	}
+	const back = await handing.back(id, spec);
+	await handing.opened(id, back?.id);
+	return (await operatedFrom(deps, sent, record, "start", {
+		input,
+		back: back?.to
+	}, handing, back?.id)).tried;
 };
-//#endregion
-//#region src/server/engine/lanes.ts
+var AGAIN_WITHIN_MS = 36e5;
+/** A deploy an earlier run of this backend handed over, asked for by its id. The computer that has none of it is given it
+again, while it is recent and `again` allows; a computer that cannot be asked is asked again for `patienceMs`. */
+var resumeDeploy = async (deps, record, firstHere, handing, { again, patienceMs }) => {
+	const start = async () => await attemptDeploy(deps, record, firstHere, deps.handsOver === true ? handing : void 0);
+	if (record.deviceId === void 0 && again) return await start();
+	const declared = await declaredAt(deps, record);
+	const spec = "spec" in declared ? declared.spec : void 0;
+	const { stood, tried } = await operatedFrom(deps, {
+		id: record.deviceId ?? record.device,
+		spec,
+		secretNames: spec === void 0 ? [] : stackSecretNames(spec)
+	}, record, "follow", { input: spec === void 0 ? {
+		repo: record.repo,
+		commit: record.commit,
+		mode: "images"
+	} : inputOf(spec, record, false) }, handing, record.operation?.backTo, patienceMs);
+	const now = (deps.now ?? Date.now)();
+	if (stood.kind === "never" && again && now - Date.parse(record.startedAt ?? record.queuedAt) < AGAIN_WITHIN_MS) return await start();
+	return tried;
+};
+// src/server/engine/lanes.ts
 var createRecordBook = (deps) => {
 	const listeners = /* @__PURE__ */ new Set();
 	const endings = /* @__PURE__ */ new Set();
@@ -10997,7 +11175,10 @@ var createRecordBook = (deps) => {
 };
 var lastGood = async (book, repo, stack, except) => (await book.store.all()).find((record) => record.repo === repo && record.stack === stack && record.outcome === "succeeded" && record.id !== except);
 var ended = (tried) => tried.fields;
-var rollBack = async (book, run, failed, previous) => {
+var closed = (tried) => tried.operation === "open" ? {} : { operation: tried.operation };
+var begins = (run) => run.handsOver === true ? { operation: { stands: "open" } } : {};
+var rollbackDetail = (failed) => `after ${failed.id} failed`;
+var beginBack = async (book, failed, previous, more = {}) => {
 	const record = {
 		id: recordId(book.now()),
 		repo: failed.repo,
@@ -11007,78 +11188,231 @@ var rollBack = async (book, run, failed, previous) => {
 		...previous.ref === void 0 ? {} : { ref: previous.ref },
 		trigger: {
 			kind: "rollback",
-			detail: `after ${failed.id} failed, back to ${previous.id}`
+			detail: `${rollbackDetail(failed)}, back to ${previous.id}`
 		},
 		outcome: "running",
 		queuedAt: book.stamp(),
 		startedAt: book.stamp(),
 		secretNames: [],
-		...previous.digests === void 0 ? {} : { pins: previous.digests }
+		...previous.digests === void 0 ? {} : { pins: previous.digests },
+		...more
 	};
 	await book.store.put(record);
 	book.publish(record);
-	const tried = await attemptDeploy(run, record, false);
-	if (tried.interrupted === true) return;
-	return book.end(record.id, ended(tried));
+	return record;
 };
-var endFailed = async (book, run, record, tried) => {
-	const wants = tried.brokenOnMachine && tried.spec?.onFailure === "rollback" && record.trigger.kind !== "rollback";
-	const previous = wants ? await lastGood(book, record.repo, record.stack, record.id) : void 0;
-	const said = tried.fields.error ?? "The deploy failed.";
-	if (previous === void 0) {
-		const nothing = wants ? " Nothing to roll back to: no earlier deploy of this stack from here came up." : "";
-		await book.end(record.id, {
-			...ended(tried),
-			error: `${said}${nothing}`
-		});
-		return;
+var begunBack = async (book, failed) => (await book.store.all()).find((record) => record.repo === failed.repo && record.stack === failed.stack && record.trigger.kind === "rollback" && record.trigger.detail?.startsWith(rollbackDetail(failed)) === true);
+var rollBack = async (book, run, failed, previous) => {
+	const begun = await begunBack(book, failed);
+	if (begun !== void 0 && !isLive(begun)) return begun;
+	const record = begun ?? await beginBack(book, failed, previous, begins(run));
+	const handing = handingOf(book, run, record, () => {});
+	const tried = begun === void 0 ? await attemptDeploy(run, record, false, run.handsOver === true ? handing : void 0) : await resumeDeploy(run, record, false, handing, { again: true });
+	if (tried.interrupted === true) return;
+	const back = await book.end(record.id, {
+		...ended(tried),
+		...closed(tried)
+	});
+	await tried.letGo?.();
+	return back;
+};
+var handingOf = (book, run, record, taken) => ({
+	back: async (deviceId, spec) => {
+		if (spec.onFailure !== "rollback" || record.trigger.kind === "rollback") return;
+		const previous = await lastGood(book, record.repo, record.stack, record.id);
+		const declared = previous?.deviceId === deviceId ? await declaredAt(run, previous) : void 0;
+		if (previous === void 0 || declared === void 0 || "refusal" in declared) return;
+		const { health, hooks } = declared.spec;
+		const to = {
+			commit: previous.commit,
+			...previous.envDigest === void 0 ? {} : { envDigest: previous.envDigest },
+			...health === void 0 ? {} : { health },
+			...hooks.preDeploy === void 0 && hooks.postDeploy === void 0 ? {} : { hooks },
+			...previous.digests === void 0 ? {} : { pins: previous.digests }
+		};
+		return {
+			id: previous.id,
+			to
+		};
+	},
+	opened: async (deviceId, backTo) => {
+		await book.store.update(record.id, (current) => ({
+			...current,
+			deviceId,
+			operation: {
+				stands: "open",
+				...backTo === void 0 ? {} : { backTo }
+			}
+		}));
+	},
+	driven: async () => {
+		await book.store.update(record.id, (current) => ({
+			...current,
+			operation: void 0
+		}));
+	},
+	taken,
+	goingBack: async (failed) => {
+		await showGoingBack(book, record, failed);
 	}
-	await book.write(record.id, {
+});
+var showGoingBack = async (book, failed, tried) => {
+	const backTo = (await book.store.get(failed.id))?.operation?.backTo;
+	const previous = backTo === void 0 ? void 0 : await book.store.get(backTo);
+	if (previous === void 0) return;
+	const begun = await begunBack(book, failed);
+	if (begun !== void 0) return {
+		begun,
+		previous
+	};
+	await book.write(failed.id, {
 		...ended(tried),
 		endedAt: book.stamp()
 	});
-	const back = await rollBack(book, run, record, previous);
-	if (back === void 0 && run.lifetime?.aborted === true) return;
-	if (back?.outcome === "succeeded") {
+	return {
+		begun: await beginBack(book, failed, previous),
+		previous
+	};
+};
+var endBackThere = async (book, failed, tried, back) => {
+	const shown = await showGoingBack(book, failed, tried);
+	if (shown === void 0 || !isLive(shown.begun)) return shown?.begun;
+	const { begun, previous } = shown;
+	return await book.end(begun.id, {
+		outcome: back.ok ? "succeeded" : "failed",
+		...tried.fields.deviceId === void 0 ? {} : { deviceId: tried.fields.deviceId },
+		secretNames: previous.secretNames,
+		...previous.secretMarks === void 0 ? {} : { secretMarks: previous.secretMarks },
+		...back.digests === void 0 ? {} : { digests: back.digests },
+		...back.envDigest === void 0 ? {} : { envDigest: back.envDigest },
+		...back.healthySeconds === void 0 ? {} : { healthySeconds: back.healthySeconds },
+		...back.output === void 0 ? {} : { outputTail: tailOf$1(back.output) },
+		...back.error === void 0 ? {} : { error: clipped(back.error) }
+	});
+};
+var endFailed = async (book, run, record, tried) => {
+	const { wentBack } = tried;
+	const wants = wentBack === void 0 && tried.brokenOnMachine && tried.spec?.onFailure === "rollback" && record.trigger.kind !== "rollback";
+	const previous = wants ? await previousOf(book, record) : void 0;
+	const said = tried.fields.error ?? "The deploy failed.";
+	if (wentBack === void 0 && previous === void 0) {
+		const nothing = wants ? " Nothing to roll back to: no earlier deploy of this stack from here came up." : "";
 		await book.end(record.id, {
-			outcome: "rolled-back",
-			rolledBackTo: previous.id
+			...ended(tried),
+			error: `${said}${nothing}`,
+			...closed(tried)
 		});
 		return;
 	}
-	await book.end(record.id, { error: `${said} Going back to ${previous.commit.slice(0, 12)} (${previous.id}) failed too: see ${back?.id ?? "its record"}.` });
+	let back;
+	if (wentBack === void 0 && previous !== void 0) {
+		await book.write(record.id, {
+			...ended(tried),
+			endedAt: book.stamp()
+		});
+		back = await rollBack(book, run, record, previous);
+		if (back === void 0 && run.lifetime?.aborted === true) return;
+	} else if (wentBack !== void 0) back = await endBackThere(book, record, tried, wentBack);
+	const to = previous ?? await previousOf(book, record);
+	if (back?.outcome === "succeeded" || back === void 0 && wentBack?.ok === true) {
+		await book.end(record.id, {
+			...ended(tried),
+			outcome: "rolled-back",
+			...to === void 0 ? {} : { rolledBackTo: to.id },
+			...closed(tried)
+		});
+		return;
+	}
+	await book.end(record.id, {
+		...ended(tried),
+		error: `${said} Going back to ${to?.commit.slice(0, 12) ?? "the deploy before"} (${to?.id ?? "unknown"}) failed too: see ${back?.id ?? "its record"}.`,
+		...closed(tried)
+	});
 };
-var executeRecord = async (book, run, record) => {
+var previousOf = async (book, record) => {
+	const backTo = (await book.store.get(record.id))?.operation?.backTo;
+	const told = backTo === void 0 ? void 0 : await book.store.get(backTo);
+	if (told !== void 0) return told;
+	const begun = await begunBack(book, record);
+	const named = begun === void 0 ? void 0 : /, back to (\S+)$/.exec(begun.trigger.detail ?? "")?.[1];
+	return named === void 0 ? await lastGood(book, record.repo, record.stack, record.id) : await book.store.get(named);
+};
+var executeRecord = async (book, run, record, resumed = false) => {
 	book.handling.add(record.id);
-	const held = book.hold?.(`Deploying ${record.stack} to ${record.device}`);
+	let held = book.hold?.(`Deploying ${record.stack} to ${record.device}`);
+	const release = () => {
+		held?.dispose();
+		held = void 0;
+	};
 	try {
-		const tried = await attemptDeploy(run, record, await lastGood(book, record.repo, record.stack) === void 0).catch((error) => ({
+		const firstHere = await lastGood(book, record.repo, record.stack) === void 0;
+		const handing = handingOf(book, run, record, release);
+		const tried = await (resumed ? resumeDeploy(run, record, firstHere, handing, { again: true }) : attemptDeploy(run, record, firstHere, run.handsOver === true ? handing : void 0)).catch((error) => ({
 			fields: {
 				outcome: "failed",
 				error: `The deploy stopped on an error of this extension's own: ${errorMessage(error)}`
 			},
-			brokenOnMachine: false
+			brokenOnMachine: false,
+			operation: "open"
 		}));
 		if (tried.interrupted === true) return;
 		if (tried.fields.outcome === "failed") await endFailed(book, run, record, tried);
-		else await book.end(record.id, ended(tried));
+		else await book.end(record.id, {
+			...ended(tried),
+			...closed(tried)
+		});
+		await tried.letGo?.();
 	} finally {
-		held?.dispose();
+		release();
 		book.handling.delete(record.id);
 	}
+};
+var settleLost = async (book, run, record) => {
+	const tried = await resumeDeploy(run, record, false, {
+		back: async () => void 0,
+		opened: async () => {},
+		driven: async () => {},
+		taken: () => {},
+		goingBack: async () => {}
+	}, {
+		again: false,
+		patienceMs: 0
+	});
+	if (tried.operation === "open" || tried.operation?.stands !== "settled") return;
+	const to = tried.wentBack?.ok === true ? record.operation?.backTo : void 0;
+	const undone = to === void 0 ? {} : {
+		outcome: "rolled-back",
+		rolledBackTo: to
+	};
+	await book.write(record.id, {
+		error: void 0,
+		...ended(tried),
+		...undone,
+		...closed(tried)
+	});
+	await tried.letGo?.();
 };
 var createLanes = (book, run) => {
 	const lanes = /* @__PURE__ */ new Map();
 	const pending = /* @__PURE__ */ new Set();
+	const resumed = /* @__PURE__ */ new Map();
 	const state = { stopped: false };
 	const drain = async (key) => {
 		while (!state.stopped) {
-			const next = (await book.store.all()).find((record) => record.outcome === "queued" && stackKey(record.repo, record.stack) === key);
+			const open = resumed.get(key)?.shift();
+			if (open !== void 0) {
+				await executeRecord(book, run, open, true);
+				continue;
+			}
+			const ofStack = (await book.store.all()).filter((record) => stackKey(record.repo, record.stack) === key);
+			const next = ofStack.find((record) => record.outcome === "queued");
 			if (next === void 0) return;
+			for (const lost of ofStack.filter((record) => record.operation?.stands === "lost")) await settleLost(book, run, lost).catch((error) => book.logger.warn(`deploys: how ${lost.id} ended could not be asked: ${errorMessage(error)}`));
 			const claimed = await book.store.update(next.id, (record) => record.outcome === "queued" ? {
 				...record,
 				outcome: "running",
-				startedAt: book.stamp()
+				startedAt: book.stamp(),
+				...begins(run)
 			} : record);
 			if (claimed?.outcome === "running" && claimed.id === next.id) {
 				book.publish(claimed);
@@ -11107,13 +11441,18 @@ var createLanes = (book, run) => {
 		state.stopped = true;
 		await Promise.allSettled([...lanes.values()]);
 	};
+	const resume = (record) => {
+		const key = stackKey(record.repo, record.stack);
+		resumed.set(key, [...resumed.get(key) ?? [], record]);
+		kick(key);
+	};
 	return {
 		kick,
+		resume,
 		stop
 	};
 };
-//#endregion
-//#region src/server/engine/engine.ts
+// src/server/engine/engine.ts
 var RESTARTED = "The sandbox restarted during this deploy, so how it ended on the computer is unknown: check the stack there, then deploy again.";
 var refused = (message) => new ORPCError("BAD_REQUEST", { message });
 var missing = (message) => new ORPCError("NOT_FOUND", { message });
@@ -11217,12 +11556,16 @@ var promoteRequest = async (book, repo, from, to, detail, by) => {
 		trigger
 	};
 };
-var recover = async (book, kick) => {
+var recover = async (book, { kick, resume }) => {
 	const records = await book.store.all();
-	for (const record of records.filter((entry) => entry.outcome === "running")) await book.end(record.id, {
+	const open = records.filter((entry) => entry.operation?.stands === "open");
+	const setOff = (record) => record.trigger.kind === "rollback" && open.some((failed) => failed.id !== record.id && record.trigger.detail?.startsWith(`after ${failed.id} failed`) === true);
+	const asked = open.filter((record) => !setOff(record));
+	for (const record of records.filter((entry) => entry.outcome === "running" && entry.operation?.stands !== "open" && !setOff(entry))) await book.end(record.id, {
 		outcome: "failed",
 		error: RESTARTED
 	});
+	for (const record of asked) resume(record);
 	const kept = /* @__PURE__ */ new Map();
 	for (const record of records.filter((entry) => entry.outcome === "queued")) {
 		const key = stackKey(record.repo, record.stack);
@@ -11252,14 +11595,18 @@ var createDeploysEngine = (deps) => {
 		root: deps.root,
 		daemon: deps.daemon,
 		git: deps.git,
-		lifetime: deps.lifetime
+		lifetime: deps.lifetime,
+		handsOver: deps.handsOver ?? false,
+		pace: deps.pace,
+		now,
+		log: (message) => (deps.logger.info ?? deps.logger.warn)(message)
 	});
 	const states = /* @__PURE__ */ new Map();
 	const changedSecrets = /* @__PURE__ */ new Map();
 	const forgeProblems = /* @__PURE__ */ new Map();
 	const enqueue = (request) => enqueueWith(book, deps, lanes.kick, request);
 	return {
-		start: () => recover(book, lanes.kick),
+		start: () => recover(book, lanes),
 		stop: lanes.stop,
 		enqueue,
 		settled: (id, signal) => settledIn(book, id, signal),
@@ -11294,8 +11641,7 @@ var createDeploysEngine = (deps) => {
 		}
 	};
 };
-//#endregion
-//#region src/server/engine/environments.ts
+// src/server/engine/environments.ts
 var environmentOf = (deps, declared, records, grants, rows, sandboxProblem) => {
 	const { repo, spec } = declared;
 	const own = records.filter((record) => record.repo === repo && record.stack === spec.name);
@@ -11350,8 +11696,7 @@ var deployEnvironments = async (deps) => {
 		manifestErrors: [...manifests.errors]
 	};
 };
-//#endregion
-//#region src/server/engine/pipelines.ts
+// src/server/engine/pipelines.ts
 var stageOf = ({ stack, device, deviceId, triggers, current }) => {
 	const from = triggers.find((trigger) => trigger.after !== void 0)?.after?.stack;
 	return {
@@ -11397,8 +11742,7 @@ var deployPipelines = async (deps) => {
 	const repos = Map.groupBy(environments, (environment) => environment.repo);
 	return { pipelines: await Promise.all([...repos].map(([repo, stacks]) => pipelineOf(deps.root, repo, stacks, deps.git))) };
 };
-//#endregion
-//#region node_modules/.pnpm/@intentic+base@1.484.0/node_modules/@intentic/base/dist/async.js
+// node_modules/.pnpm/@intentic+base@1.484.0/node_modules/@intentic/base/dist/async.js
 var keyedLock = () => {
 	const tails = /* @__PURE__ */ new Map();
 	return (key, task) => {
@@ -11415,8 +11759,7 @@ var serialLock = () => {
 	const lock = keyedLock();
 	return (task) => lock(void 0, task);
 };
-//#endregion
-//#region src/server/engine/ci-feed.ts
+// src/server/engine/ci-feed.ts
 var CATCH_UP_SLACK_MS = 36e5;
 var BACKOFF = {
 	floorMs: 1e3,
@@ -11556,8 +11899,7 @@ var createCiFeed = (deps) => {
 		}
 	};
 };
-//#endregion
-//#region src/server/engine/watch-store.ts
+// src/server/engine/watch-store.ts
 var WatchedStackSchema = object({
 	repo: string(),
 	stack: string(),
@@ -11602,8 +11944,7 @@ var emptyWatch = () => ({
 	forge: [],
 	marks: []
 });
-//#endregion
-//#region src/server/engine/forge.ts
+// src/server/engine/forge.ts
 var forgeStateOf = (record) => {
 	switch (record.outcome) {
 		case "running": return "in_progress";
@@ -11681,8 +12022,7 @@ var createForgeReports = (deps) => {
 	};
 	return { recorded: (record) => inOrder(record.id, () => report(record)).catch((error) => deps.logger.warn(`deploys: a forge report for ${record.id} stopped: ${errorMessage(error)}`)) };
 };
-//#endregion
-//#region src/server/engine/monitor.ts
+// src/server/engine/monitor.ts
 var stackHealthOf = (found) => {
 	if (found === void 0) return "missing";
 	if (found.services.some((service) => service.state === "restarting")) return "restarting";
@@ -11901,8 +12241,7 @@ var createMonitor = (deps) => {
 		readHosts
 	};
 };
-//#endregion
-//#region src/server/engine/registry.ts
+// src/server/engine/registry.ts
 var imagesMoved = (output) => /\bContainer\s+\S+\s+(?:Recreated?|Created)\b/u.test(output);
 var freshAt = (check, current) => Math.max(check === void 0 ? 0 : Date.parse(check.checkedAt), Date.parse(current.endedAt ?? current.queuedAt));
 var createRegistryChecks = (deps) => {
@@ -11980,8 +12319,7 @@ var createRegistryChecks = (deps) => {
 	};
 	return { check };
 };
-//#endregion
-//#region src/server/engine/rotation.ts
+// src/server/engine/rotation.ts
 var ABSENT = "absent";
 var MARKS_PER_CALL = 200;
 var changeId = (fresh) => createHash("sha256").update(fresh.map(([name, mark]) => `${name}=${mark}`).join("\n")).digest("hex").slice(0, 16);
@@ -12084,8 +12422,7 @@ var createRotationWatch = (deps) => {
 	};
 	return { check };
 };
-//#endregion
-//#region src/server/engine/triggers.ts
+// src/server/engine/triggers.ts
 var ciTriggerMatches = (trigger, pass) => {
 	if (trigger.branch !== pass.branch) return false;
 	if (trigger.workflow !== void 0 && pass.workflow !== void 0 && trigger.workflow !== pass.workflow) return false;
@@ -12209,8 +12546,7 @@ var createDeployTriggers = (deps) => {
 		}
 	};
 };
-//#endregion
-//#region src/server/engine/watch.ts
+// src/server/engine/watch.ts
 var EVERY_MS = 6e4;
 var HOSTS_EVERY = 5;
 var hasCiTrigger = (stacks) => stacks.some(({ spec }) => spec.triggers.some((trigger) => "ci" in trigger));
@@ -12325,8 +12661,7 @@ var createDeployWatch = (deps) => {
 		feedOpen: feed.running
 	};
 };
-//#endregion
-//#region src/server/engine/index.ts
+// src/server/engine/index.ts
 var createDeploys = (options) => {
 	const git = options.git ?? runGit;
 	const fetch = options.fetchRemote ?? ((dir) => fetchRemote(dir, git));
@@ -12389,8 +12724,7 @@ var backendDeploys = (api, lifetime, publicUrl, lists) => createDeploys({
 	publicUrl,
 	hold: (label) => api.work.hold(label)
 });
-//#endregion
-//#region src/server/komodo-client.ts
+// src/server/komodo-client.ts
 var BODY_TAIL = 300;
 var TIMEOUT_MS = 15e3;
 var USER_AGENT = "intentic-sandbox";
@@ -12466,8 +12800,7 @@ var komodoClient = (connection, fetchFn = fetch) => ({
 		await call(connection, fetchFn, "execute", operation, params);
 	}
 });
-//#endregion
-//#region src/server/komodo-host-stack.ts
+// src/server/komodo-host-stack.ts
 var COMPOSE_FILE = "compose.yaml";
 var checkedFolder = (folder) => {
 	const trimmed = folder.trim().replace(/(?<=.)\/+$/u, "");
@@ -12511,8 +12844,7 @@ var HostStackConflict = class extends Error {
 		this.name = "HostStackConflict";
 	}
 };
-//#endregion
-//#region src/server/komodo-overview.ts
+// src/server/komodo-overview.ts
 var resourceUrl = (baseUrl, path, id) => `${baseUrl}/${path}/${id}`;
 var STATE = {
 	running: "running",
@@ -12641,8 +12973,7 @@ var deployAlert = (raw, index) => {
 	};
 };
 var deployAlerts = (raw) => raw.map((alert, index) => deployAlert(alert, index)).toSorted((a, b) => b.ts - a.ts);
-//#endregion
-//#region src/server/komodo-store.ts
+// src/server/komodo-store.ts
 var KomodoStateSchema = object({
 	seenAt: record(string(), number$1()),
 	links: record(string(), record(string(), string())).default({})
@@ -12686,8 +13017,7 @@ var komodoStore = (doc) => ({
 		});
 	}
 });
-//#endregion
-//#region src/server/native-store.ts
+// src/server/native-store.ts
 var MemorySchema = object({
 	states: record(string(), DeployStateSchema),
 	alerts: array(DeployAlertSchema)
@@ -12706,8 +13036,7 @@ var nativeStore = (doc) => ({
 		} }));
 	}
 });
-//#endregion
-//#region src/environments.ts
+// src/environments.ts
 var triggerWords = (trigger) => {
 	if (trigger.ci !== void 0) {
 		const { branch, workflow, job } = trigger.ci;
@@ -12763,8 +13092,7 @@ var HEALTH_WORDS = {
 	unreachable: `computer unreachable`,
 	unknown: `not read yet`
 };
-//#endregion
-//#region src/server/tools.ts
+// src/server/tools.ts
 var WAIT_DEADLINE_MS = 54e4;
 var text = (body, isError = false) => ({
 	content: [{
@@ -13163,8 +13491,7 @@ var composeTools = (deps) => [
 		}
 	}
 ];
-//#endregion
-//#region src/server/server.ts
+// src/server/server.ts
 var LOG_TAIL = 200;
 var upstream = async (action) => {
 	try {
@@ -13472,5 +13799,4 @@ var activateServer = (api, _context, fetchFn = fetch) => {
 		await deploys.stop();
 	} };
 };
-//#endregion
 export { activateServer };

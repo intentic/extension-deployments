@@ -100,7 +100,7 @@ describe("the daemon's primitives", () => {
 
     test("deploy-managed's status says where it ended: refused, the machine's failure (the one rolled back), or unknown", () => {
         const said = (message: string) => JSON.stringify({ code: "X", message });
-        expect(managedOutcomeOf(403, said(`"A" is not granted`))).toEqual({ kind: "refused", error: `"A" is not granted`, predates: false });
+        expect(managedOutcomeOf(403, said(`"A" is not granted`))).toEqual({ kind: "refused", error: `"A" is not granted`, predates: false, status: 403 });
         expect(managedOutcomeOf(409, said("rog is offline")).kind).toBe("refused");
         expect(managedOutcomeOf(412, said("no secret named A")).kind).toBe("refused");
         expect(managedOutcomeOf(400, said("no commit")).kind).toBe("refused");

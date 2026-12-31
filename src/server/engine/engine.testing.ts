@@ -4,7 +4,7 @@ import type { CiFeedEventWire, CiRunWire, DeviceRowWire, HostStatsWire, Listener
 import type { DeviceStack } from "../native-overview.js";
 import { daemonDeploys } from "./daemon.js";
 import { memoryDoc } from "./doc.js";
-import { createDeploysEngine } from "./engine.js";
+import { createDeploysEngine, type EngineDeps } from "./engine.js";
 import { runGit } from "./git.js";
 import { STACKS_MANIFEST_PATH, type StackSpecInput } from "./manifest.js";
 import { deploysStore, type RecordsFile } from "./records.js";
@@ -233,7 +233,7 @@ export type FakeDaemon = ReturnType<typeof fakeDaemon>;
 export const NO_REMOTE = async (): Promise<string> => "this suite's repositories have no remote";
 
 // The engine over a fake daemon, its records in memory (shared by a second engine, for a restart).
-export const engineFixture = (root: string, daemon: FakeDaemon, records = memoryDoc<RecordsFile>({})) => {
+export const engineFixture = (root: string, daemon: FakeDaemon, records = memoryDoc<RecordsFile>({}), over: Pick<EngineDeps, "handsOver" | "pace" | "lifetime" | "hold" | "now"> = {}) => {
     const logged: string[] = [];
     const engine = createDeploysEngine({
         root,
@@ -241,6 +241,7 @@ export const engineFixture = (root: string, daemon: FakeDaemon, records = memory
         daemon: daemon.client,
         logger: { warn: (message) => logged.push(message), info: (message) => logged.push(message) },
         fetchRemote: NO_REMOTE,
+        ...over,
     });
     return { engine, records, logged };
 };

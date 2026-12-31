@@ -5,6 +5,7 @@ import { branchOf, exactCommit, type Git, headCommit, manifestAt, repoFolder, ru
 import { type BookDeps, createLanes, createRecordBook, lastGood, type Logger, type RecordBook } from "./lanes.js";
 import { STACKS_MANIFEST_PATH, type StackSpec } from "./manifest.js";
 import { type DeployRecord, type DeploysStore, isLive, newestFirst, recordId, type StackHealthState, stackKey } from "./records.js";
+import { HANDS_OVER } from "./operations.js";
 import type { RunDeps } from "./run.js";
 
 /* THE DEPLOYS ENGINE: the managed environments' one way to change what runs on a server, now this extension's (it was
@@ -12,6 +13,8 @@ import type { RunDeps } from "./run.js";
    Each stack is a lane of its own: at most one deploy RUNNING and one WAITING per stack, and a newer request replaces
    the waiting one, which ends `superseded`. The waiting ones are records (records.ts), so a restart resumes them, and
    one left `running` by a restart ends `failed`, since what happened on the machine is unknown.
+   (2026-12-31) Unless the computer was handed it whole (operations.ts, behind a switch): it finishes or undoes it by
+   itself, and a restart asks for it by its id and follows it to its end.
 
    A deploy reads the manifest of the commit it deploys and asks the daemon to run it (run.ts). A deploy the MACHINE says
    failed, of a stack declaring `onFailure: "rollback"`, puts the stack back on its last successful deploy: that commit,
@@ -61,6 +64,9 @@ export interface EngineDeps {
     readonly lifetime?: AbortSignal | undefined;
     readonly hold?: BookDeps["hold"];
     readonly now?: () => number;
+    // Whether a deploy is handed to a computer that can take it whole; the switch itself unless a suite says.
+    readonly handsOver?: boolean | undefined;
+    readonly pace?: RunDeps["pace"];
 }
 
 export interface DeploysEngine {
@@ -198,11 +204,18 @@ const promoteRequest = async (book: RecordBook, repo: string, from: string, to: 
 };
 
 // After a restart: a record left running ended unknown (failed), and the newest waiting record of each stack runs; an
-// older one still waiting is replaced by it.
-const recover = async (book: RecordBook, kick: (key: string) => void): Promise<void> => {
+// older one still waiting is replaced by it. (2026-12-31) One the computer was handed whole is asked for there instead,
+// whatever its record says by now, and settles the rollback it set off along with itself.
+const recover = async (book: RecordBook, { kick, resume }: Pick<ReturnType<typeof createLanes>, "kick" | "resume">): Promise<void> => {
     const records = await book.store.all();
-    for (const record of records.filter((entry) => entry.outcome === "running")) {
+    const open = records.filter((entry) => entry.operation?.stands === "open");
+    const setOff = (record: DeployRecord): boolean => record.trigger.kind === "rollback" && open.some((failed) => failed.id !== record.id && record.trigger.detail?.startsWith(`after ${failed.id} failed`) === true);
+    const asked = open.filter((record) => !setOff(record));
+    for (const record of records.filter((entry) => entry.outcome === "running" && entry.operation?.stands !== "open" && !setOff(entry))) {
         await book.end(record.id, { outcome: "failed", error: RESTARTED });
+    }
+    for (const record of asked) {
+        resume(record);
     }
     const kept = new Map<string, DeployRecord>();
     for (const record of records.filter((entry) => entry.outcome === "queued")) {
@@ -227,14 +240,23 @@ export const createDeploysEngine = (deps: EngineDeps): DeploysEngine => {
     const now = deps.now ?? Date.now;
     const bookDeps: BookDeps = { store: deps.store, dispatch: deps.daemon.dispatch, logger: deps.logger, now, hold: deps.hold };
     const book = createRecordBook(bookDeps);
-    const run: RunDeps = { root: deps.root, daemon: deps.daemon, git: deps.git, lifetime: deps.lifetime };
+    const run: RunDeps = {
+        root: deps.root,
+        daemon: deps.daemon,
+        git: deps.git,
+        lifetime: deps.lifetime,
+        handsOver: deps.handsOver ?? HANDS_OVER,
+        pace: deps.pace,
+        now,
+        log: (message) => (deps.logger.info ?? deps.logger.warn)(message),
+    };
     const lanes = createLanes(book, run);
     const states = new Map<string, StackState>();
     const changedSecrets = new Map<string, readonly string[]>();
     const forgeProblems = new Map<string, string>();
     const enqueue = (request: EnqueueRequest): Promise<DeployRecord> => enqueueWith(book, deps, lanes.kick, request);
     return {
-        start: () => recover(book, lanes.kick),
+        start: () => recover(book, lanes),
         stop: lanes.stop,
         enqueue,
         settled: (id, signal) => settledIn(book, id, signal),

@@ -64,6 +64,11 @@ export const DeployRecordSchema = z.object({
     outputTail: z.string().max(20_000).optional(),
     // Where the forge shows it, once reported.
     forgeUrl: z.string().optional(),
+    // (2026-12-31) Handed to the computer whole, under this record's id (operations.ts). `open`: how it ended there is not
+    // settled here yet, so a restart asks for it by its id instead of calling it unknown. `lost`: nobody answered for it in
+    // all the time it was asked for, and it is asked for once more before the stack's next deploy. `backTo`: the deploy it
+    // was told to go back to. Absent from a deploy driven from here.
+    operation: z.object({ stands: z.enum(["open", "lost", "settled"]), backTo: z.string().optional() }).optional(),
 });
 export type DeployRecord = z.infer<typeof DeployRecordSchema>;
 

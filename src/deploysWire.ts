@@ -167,7 +167,43 @@ export interface ManagedDeployInputWire {
     readonly pins?: Readonly<Record<string, string>> | undefined;
     readonly adopt?: boolean | undefined;
     readonly reason?: string | undefined;
+    // (2026-12-31) The deploy as an operation the computer carries out by itself (engine/operations.ts): `start` hands it
+    // over or joins it, `follow` asks how it stands, `collect` lets the computer forget it. A sandbox from before refuses the
+    // field with a 400.
+    readonly operation?: ManagedOperationWire | undefined;
 }
+// What the computer goes back to by itself: the last deploy that came up, by its commit and `.env`, with that version's own
+// health check and hooks. It keeps the files, the `.env` and the images itself.
+export interface OperationBackWire {
+    readonly commit: string;
+    readonly envDigest?: string | undefined;
+    readonly health?: ManagedDeployInputWire["health"];
+    readonly hooks?: ManagedDeployInputWire["hooks"];
+    readonly pins?: Readonly<Record<string, string>> | undefined;
+}
+export interface ManagedOperationWire {
+    readonly id: string;
+    readonly ask: "start" | "follow" | "collect";
+    readonly back?: OperationBackWire | undefined;
+}
+// How it stands: still going (`running`, `going-back`), over (`succeeded`, or `failed`, which `back` says it went back from),
+// `unknown` to the computer, or `collected`.
+const ManagedOperationResultWireSchema = z.looseObject({
+    id: z.string(),
+    state: z.string(),
+    error: z.string().optional(),
+    back: z
+        .looseObject({
+            ok: z.boolean(),
+            output: z.string().optional(),
+            error: z.string().optional(),
+            digests: z.record(z.string(), z.string()).optional(),
+            envDigest: z.string().optional(),
+            healthySeconds: z.number().optional(),
+        })
+        .optional(),
+});
+export type WentBackWire = NonNullable<z.infer<typeof ManagedOperationResultWireSchema>["back"]>;
 export const ManagedDeployResultWireSchema = z.looseObject({
     stack: z.string().optional(),
     commit: z.string().optional(),
@@ -179,6 +215,8 @@ export const ManagedDeployResultWireSchema = z.looseObject({
     // The names filled (never a value) and a keyed mark of each value as it went: what tells a changed secret later.
     secretNames: z.array(z.string()).default([]),
     secretMarks: z.record(z.string(), z.string()).default({}),
+    // Only when it was handed to the computer whole.
+    operation: ManagedOperationResultWireSchema.optional(),
 });
 export type ManagedDeployResultWire = z.infer<typeof ManagedDeployResultWireSchema>;
 
