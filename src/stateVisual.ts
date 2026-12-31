@@ -29,7 +29,7 @@ export const OUTCOME_LOOK: Record<DeployOutcomeWire, StateLook> = {
     running: STATE_LOOK.deploying,
     succeeded: { icon: `check-circle`, spin: false, label: `succeeded`, tone: `success` },
     failed: { icon: `exclamation-circle`, spin: false, label: `failed`, tone: `danger` },
-    "rolled-back": { icon: `undo`, spin: false, label: `rolled back`, tone: `warning` },
+    "rolled-back": { icon: `undo`, spin: false, label: `reverted`, tone: `warning` },
     refused: { icon: `ban`, spin: false, label: `refused`, tone: `warning` },
     superseded: { icon: `forward`, spin: false, label: `superseded`, tone: `neutral` },
     unknown: STATE_LOOK.unknown,

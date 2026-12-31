@@ -16,9 +16,9 @@ const contentOf = (record: DeployRecord): string => {
     const what = `${record.repo} ${record.stack} @ ${record.commit.slice(0, 8)} on ${record.device}`;
     switch (record.outcome) {
         case "succeeded":
-            return `Deployed ${what}${record.trigger.kind === "rollback" ? " (a rollback)" : ""}`;
+            return `Deployed ${what}${record.trigger.kind === "rollback" ? " (a revert)" : ""}`;
         case "rolled-back":
-            return `Deploy of ${what} failed and was rolled back${headOf(record.error)}`;
+            return `Deploy of ${what} failed and was reverted${headOf(record.error)}`;
         case "refused":
             return `Deploy of ${what} was refused${headOf(record.error)}`;
         default:

@@ -63,7 +63,7 @@ export const OUTCOME_WORDS: Readonly<Record<DeployOutcomeWire, string>> = {
     running: `deploying`,
     succeeded: `succeeded`,
     failed: `failed`,
-    "rolled-back": `rolled back`,
+    "rolled-back": `reverted`,
     superseded: `superseded`,
     refused: `refused`,
     unknown: `unknown`,

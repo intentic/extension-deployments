@@ -189,7 +189,7 @@ const serviceProblems = (services: readonly DeployService[], stack: DeployState)
 
 const LATEST_WORDS: Readonly<Partial<Record<DeployOutcomeWire, string>>> = {
     failed: `Last deploy failed`,
-    "rolled-back": `Last deploy failed and was rolled back`,
+    "rolled-back": `Last deploy failed and was reverted`,
     refused: `Last deploy refused`,
 };
 

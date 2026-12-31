@@ -94,7 +94,7 @@ const moments = computed<Moment[]>(() =>
                             <a v-if="record.forgeUrl" :href="record.forgeUrl" target="_blank" rel="noopener" class="hover:text-content" v-tooltip.top="`On the forge`">
                                 <Icon name="arrow-up-right" />
                             </a>
-                            <Button v-if="restorable(record)" label="Roll back to this" size="small" tier="quiet" :disabled="busy" @click="emit(`rollback`, record)" />
+                            <Button v-if="restorable(record)" label="Revert to this" size="small" tier="quiet" :disabled="busy" @click="emit(`rollback`, record)" />
                         </span>
                     </div>
                     <p v-if="record.error" class="line-clamp-3 text-muted" v-tooltip.top="record.error">{{ record.error }}</p>

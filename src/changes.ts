@@ -76,7 +76,7 @@ interface Said {
 const RECORD_SAYS: Readonly<Partial<Record<DeployRecordWire[`outcome`], Said>>> = {
     succeeded: { kind: `deployed`, what: `Deployed` },
     failed: { kind: `failed`, what: `Deploy failed` },
-    "rolled-back": { kind: `rolled-back`, what: `Deploy failed, rolled back` },
+    "rolled-back": { kind: `rolled-back`, what: `Deploy failed, reverted` },
     refused: { kind: `refused`, what: `Deploy refused` },
     queued: { kind: `running`, what: `Deploy queued` },
     running: { kind: `running`, what: `Deploying` },
@@ -86,7 +86,7 @@ const RECORD_SAYS: Readonly<Partial<Record<DeployRecordWire[`outcome`], Said>>> 
 const RUN_SAYS: Readonly<Partial<Record<ChangeKind, (times: number) => string>>> = {
     deployed: (times) => `Deployed ${times} times`,
     failed: (times) => `${times} deploys failed`,
-    "rolled-back": (times) => `${times} deploys failed, rolled back`,
+    "rolled-back": (times) => `${times} deploys failed, reverted`,
     refused: (times) => `${times} deploys refused`,
 };
 

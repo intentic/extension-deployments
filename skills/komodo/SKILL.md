@@ -1,6 +1,6 @@
 ---
 name: komodo
-description: Read and drive a Komodo deployment orchestrator, stacks, deployments, servers, builds, container logs and alerts via the Komodo Core API. Use when the user asks about Komodo, their stacks/deployments/containers, what is running where, or wants something deployed, restarted or stopped.
+description: Read and drive a Komodo deployment orchestrator, stacks, deployments, servers, builds, container logs and alerts using the Komodo Core API. Use when the user asks about Komodo, their stacks/deployments/containers, what is running where, or wants something deployed, restarted or stopped.
 ---
 
 # Komodo (connected)

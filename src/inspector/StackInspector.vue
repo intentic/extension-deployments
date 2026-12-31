@@ -153,7 +153,7 @@ const actions = computed<ActionItem[]>(() => {
     const items: ActionItem[] = [];
     const env = environment.value;
     if (env !== undefined && env.current !== undefined && !blocked.value) {
-        items.push({ id: `rollback`, label: `Roll back to the deploy before`, icon: `undo`, run: () => (pending.value = { kind: `rollback`, to: undefined }) });
+        items.push({ id: `rollback`, label: `Revert to the deploy before`, icon: `undo`, run: () => (pending.value = { kind: `rollback`, to: undefined }) });
         for (const sibling of siblings.value) {
             items.push({ id: `promote:${sibling.stack}`, label: `Promote to ${sibling.stack}`, icon: `arrow-up-right`, run: () => (pending.value = { kind: `promote`, to: sibling }) });
         }
@@ -210,12 +210,12 @@ const question = computed(() => {
         };
     }
     return {
-        header: `Roll ${env.stack} back?`,
+        header: `Revert ${env.stack}?`,
         description:
             next.to === undefined
                 ? `It is deployed again at its successful deploy before the current one, with the images that deploy ran.`
                 : `It is deployed again at ${shortCommit(next.to.commit)} (${next.to.id}), with the images that deploy ran.`,
-        confirm: `Roll back`,
+        confirm: `Revert`,
         icon: `undo` as const,
     };
 });

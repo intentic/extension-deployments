@@ -24,7 +24,7 @@ describe(`press`, () => {
         });
         return { promise, ...settle };
     };
-    const rollback = (work: () => Promise<unknown>) => ({ what: `Rolling web back`, failed: `Couldn't roll web back`, work });
+    const rollback = (work: () => Promise<unknown>) => ({ what: `Reverting web`, failed: `Couldn't revert web`, work });
 
     it(`keeps the row busy for any later reader and refuses a second press on it until the first is over`, async () => {
         const watching = watchPresses();
@@ -69,7 +69,7 @@ describe(`press`, () => {
         await press(`production`, `api`, rollback(() => Promise.resolve()));
         expect(session.receipts).toEqual([]);
         await press(`production`, `api`, rollback(() => Promise.reject(new Error(`Komodo refused`))));
-        expect(session.receipts).toMatchObject([{ title: `Couldn't roll web back` }]);
+        expect(session.receipts).toMatchObject([{ title: `Couldn't revert web` }]);
     });
 });
 

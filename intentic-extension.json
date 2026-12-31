@@ -119,7 +119,7 @@
       "events": [
         { "type": "deploy_succeeded", "label": "A deploy succeeded" },
         { "type": "deploy_failed", "label": "A deploy failed" },
-        { "type": "deploy_rolled_back", "label": "A deploy failed and was rolled back" },
+        { "type": "deploy_rolled_back", "label": "A deploy failed and was reverted" },
         { "type": "deploy_refused", "label": "A deploy was refused" },
         { "type": "stack_unhealthy", "label": "A managed stack turned unhealthy" },
         { "type": "stack_recovered", "label": "A managed stack recovered" },
@@ -139,7 +139,7 @@
           "placeholder": "main",
           "hint": "The branch a deploy came from. Empty hears every branch, and the events no branch is told of."
         },
-        "starterPrompt": "A deployment moved. Each line of the event payload is one JSON event: `type` is what happened (`deploy_succeeded`, `deploy_failed`, `deploy_rolled_back`, `deploy_refused`, `stack_unhealthy`, `stack_recovered`, `secrets_changed`, `host_low_disk`, `host_low_memory`), `channelId` is `<repo>:<stack>` (or `device:<id>` for a server), `content` says it in a sentence and `extra` carries the facts: the deploy record's id, repository, stack, commit, computer, outcome and error. Read the stack with the deployments server's `environments` and `environment_history` tools, say what happened and what, if anything, the owner should do. Do not deploy, roll back or promote anything unless the user asks."
+        "starterPrompt": "A deployment moved. Each line of the event payload is one JSON event: `type` is what happened (`deploy_succeeded`, `deploy_failed`, `deploy_rolled_back`, `deploy_refused`, `stack_unhealthy`, `stack_recovered`, `secrets_changed`, `host_low_disk`, `host_low_memory`), `channelId` is `<repo>:<stack>` (or `device:<id>` for a server), `content` says it in a sentence and `extra` carries the facts: the deploy record's id, repository, stack, commit, computer, outcome and error. Read the stack with the deployments server's `environments` and `environment_history` tools, say what happened and what, if anything, the owner should do. Do not deploy, revert or promote anything unless the user asks."
       }
     },
     "automationTemplates": [
@@ -164,9 +164,9 @@
         },
         "guard": "printf '%s' \"$AUTOMATION_PAYLOAD\" | grep -Eq '\"type\":\"(deploy_failed|deploy_rolled_back|stack_unhealthy)\"'",
         "offer": "create",
-        "note": "only failed deploys, rollbacks and unhealthy stacks wake it",
-        "prompt": "A managed deploy failed or was rolled back, or a managed stack turned unhealthy on its computer. Each line of the event payload is one JSON event: `type` is `deploy_failed`, `deploy_rolled_back` or `stack_unhealthy` (any other line is another deploy event: leave it), `channelId` is `<repo>:<stack>`, and `extra` carries the record id, repo, stack, commit, device, outcome and error. For each of those events: read the stack with the deployments server's `environments` tool and its deploys with `environment_history` (the error, and the end of compose's output for a failed one), and read the containers' own logs on that computer with the devices tools (`run_command` there: `docker compose -p <stack> ps` and `docker compose -p <stack> logs --tail 200`). Then say what broke and what would fix it: a change in that repository at that commit (name the file and the cause), a secret or a grant the owner has to give, or something on the computer itself (a full disk, a port taken, a dependency down). Do not deploy, roll back, promote, restart or stop anything unless the user asks: a deploy that was rolled back already runs its last good version, and a fix goes through review before it ships.",
-        "description": "When a deploy of a stack your repositories declare fails or is rolled back, or the stack turns unhealthy, an agent reads its record and its logs and tells you what broke and what would fix it. It changes nothing by itself."
+        "note": "only failed deploys, reverts and unhealthy stacks wake it",
+        "prompt": "A managed deploy failed or was reverted, or a managed stack turned unhealthy on its computer. Each line of the event payload is one JSON event: `type` is `deploy_failed`, `deploy_rolled_back` or `stack_unhealthy` (any other line is another deploy event: leave it), `channelId` is `<repo>:<stack>`, and `extra` carries the record id, repo, stack, commit, device, outcome and error. For each of those events: read the stack with the deployments server's `environments` tool and its deploys with `environment_history` (the error, and the end of compose's output for a failed one), and read the containers' own logs on that computer with the devices tools (`run_command` there: `docker compose -p <stack> ps` and `docker compose -p <stack> logs --tail 200`). Then say what broke and what would fix it: a change in that repository at that commit (name the file and the cause), a secret or a grant the owner has to give, or something on the computer itself (a full disk, a port taken, a dependency down). Do not deploy, revert, promote, restart or stop anything unless the user asks: a deploy that was reverted already runs its last good version, and a fix goes through review before it ships.",
+        "description": "When a deploy of a stack your repositories declare fails or is reverted, or the stack turns unhealthy, an agent reads its record and its logs and tells you what broke and what would fix it. It changes nothing by itself."
       },
       {
         "id": "server-low-resources",
@@ -183,7 +183,7 @@
       }
     ],
     "tools": {
-      "onDemand": "deploy, promote and roll back environments and device stacks, and read their state and history."
+      "onDemand": "deploy, promote and revert environments and device stacks, and read their state and history."
     },
     "views": [
       {

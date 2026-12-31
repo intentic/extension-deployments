@@ -16,7 +16,7 @@ it(`tells a deploy that went wrong until a later one goes right, with the engine
     expect(environmentProblems([environment({ latest: record(`failed`, { error: `\npull access denied\nmore` }) })], NOW, none)).toMatchObject([
         { id: `infra/web#dep-1`, title: `web deploy failed`, why: `pull access denied`, severity: `danger`, since: NOW - 20 * 60_000 },
     ]);
-    expect(titles({ latest: record(`rolled-back`) })).toEqual([`web deploy rolled back`]);
+    expect(titles({ latest: record(`rolled-back`) })).toEqual([`web deploy reverted`]);
     expect(titles({ latest: record(`succeeded`) })).toEqual([]);
     expect(titles({ latest: record(`superseded`) })).toEqual([]);
 });

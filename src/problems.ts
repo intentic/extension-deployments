@@ -31,7 +31,7 @@ const DOWN: Partial<Record<StackHealthWire, { readonly words: string; readonly s
 
 const FAILED: Partial<Record<DeployRecordWire["outcome"], { readonly words: string; readonly severity: EnvironmentProblem["severity"] }>> = {
     failed: { words: `deploy failed`, severity: `danger` },
-    "rolled-back": { words: `deploy rolled back`, severity: `warning` },
+    "rolled-back": { words: `deploy reverted`, severity: `warning` },
     refused: { words: `deploy refused`, severity: `warning` },
 };
 

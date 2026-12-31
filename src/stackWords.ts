@@ -104,7 +104,7 @@ const BY: Record<ChangeBy, string> = {
     images: `newer images`,
     after: `another stack`,
     secret: `a changed secret`,
-    engine: `a rollback`,
+    engine: `a revert`,
 };
 
 /** When a stack went down: its last service to stop. */

@@ -341,8 +341,8 @@ const pressesFor = (part: StackPart): InspectorPresses => ({
         }),
     rollback: (environment: DeployEnvironmentWire, to: string | undefined) =>
         pressOn(part, {
-            what: `Rolling ${part.name} back`,
-            failed: `Couldn't roll ${part.name} back`,
+            what: `Reverting ${part.name}`,
+            failed: `Couldn't revert ${part.name}`,
             work: () => environments.rollback.mutateAsync({ repo: environment.repo, stack: environment.stack, to }),
         }),
     promote: (environment: DeployEnvironmentWire, to: string) => promoteOn(part, environment, to),
