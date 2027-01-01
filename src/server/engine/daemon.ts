@@ -33,7 +33,9 @@ import { type StackLists, stackLists } from "../stack-lists.js";
 // Every route here is in the manifest's `permissions.daemon`, and nothing here ever sends or receives a secret's value:
 // a deploy sends references, and answers names and keyed marks.
 
-export type DaemonRequest = (path: string, init?: RequestInit) => Promise<Response>;
+// `patient`: only its deadline ends the call, where Node's fetch otherwise gives up on any answer after five minutes
+// (`api.daemon.request`, extension API 2.115.0; an older sandbox ignores it).
+export type DaemonRequest = (path: string, init?: RequestInit & { readonly patient?: boolean }) => Promise<Response>;
 
 // How a managed deploy ended, by where (the daemon's status says which):
 // - `refused`: nothing reached the stack (400 the repository or commit, 403 a grant or a switch or another sandbox's
@@ -106,6 +108,7 @@ export const daemonDeploys = (request: DaemonRequest, lifetime?: AbortSignal, li
                 headers: { "content-type": "application/json" },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) }),
                 signal: deadline(ms, signal ?? lifetime),
+                patient: ms > READ_DEADLINE_MS,
             }),
             schema,
         );
@@ -125,6 +128,7 @@ export const daemonDeploys = (request: DaemonRequest, lifetime?: AbortSignal, li
                         headers: { "content-type": "application/json" },
                         body: JSON.stringify(input),
                         signal: deadline(DEPLOY_DEADLINE_MS, signal ?? lifetime),
+                        patient: true,
                     }),
                 );
             } catch (error) {

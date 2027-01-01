@@ -396,7 +396,7 @@ describe("rollback and promotion", () => {
         const lost = await engine.settled((await engine.enqueue({ repo: "shop", stack: "web", commit: bad, trigger: { kind: "manual" } })).id);
         const stayed = await engine.settled((await engine.enqueue({ repo: "shop", stack: "api", commit: bad, trigger: { kind: "manual" } })).id);
 
-        expect(lost).toMatchObject({ outcome: "failed", error: "the link to rog dropped during deploy_stack" });
+        expect(lost).toMatchObject({ outcome: "failed", error: expect.stringMatching(/^the link to rog dropped during deploy_stack\. How it ended on the computer is unknown/u) });
         expect(stayed).toMatchObject({ outcome: "failed", error: "api's hook failed" });
         expect(daemon.deploys()).toHaveLength(4);
     });

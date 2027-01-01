@@ -8,13 +8,15 @@ import {
     type StackStats, StackStatsSchema,
 } from "../contract.js";
 import { type DeviceRowWire, DevicesWireSchema, type HostStatsWire, HostStatsWireSchema } from "../deploysWire.js";
+import type { DaemonRequest } from "./engine/daemon.js";
 import { type DeviceStacks, DeviceStacksSchema, sandboxesOf } from "./native-overview.js";
 import { type StackLists, stackLists } from "./stack-lists.js";
 
 // The daemon's device-stack routes (system.contract.ts: deviceStacks, deviceStackOp, deviceStackLogs, deployDeviceStack),
 // behind one client shape so the board's handlers and the agent's tools are tested with a fake. Called through
 // `api.daemon.request`, not `json`: `json` ends every call at 30 seconds, and a deploy builds images for minutes. Each
-// call carries a deadline of its own instead, sized to what it waits on.
+// call carries a deadline of its own instead, sized to what it waits on, and a long one is `patient`: nothing but that
+// deadline ends it (engine/daemon.ts DaemonRequest).
 
 export type StackOp = "up" | "restart" | "start" | "stop" | "pull";
 
@@ -89,12 +91,14 @@ interface Listing {
 
 export const daemonDevices = (api: Pick<ExtensionServerApi, "daemon">, now: () => number = Date.now, lists: StackLists = stackLists(now)): DeviceDaemon => {
     const call = async <T>(path: string, schema: z.ZodType<T>, deadlineMs: number, body?: unknown): Promise<T> => {
-        const response = await api.daemon.request(path, {
+        const init: Parameters<DaemonRequest>[1] = {
             method: body === undefined ? "GET" : "POST",
             headers: { "content-type": "application/json" },
             ...(body === undefined ? {} : { body: JSON.stringify(body) }),
             signal: AbortSignal.timeout(deadlineMs),
-        });
+            patient: deadlineMs > READ_DEADLINE_MS,
+        };
+        const response = await api.daemon.request(path, init);
         const text = await response.text();
         if (!response.ok) {
             throw new Error(refusalOf(response.status, text));

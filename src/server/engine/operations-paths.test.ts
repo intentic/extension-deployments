@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { type EngineDeps, type EnqueueRequest, RESTARTED } from "./engine.js";
 import { DIGESTS, engineFixture, eventually, type FakeDaemon, fakeDaemon, refusal, restack, ROG, stackRepo } from "./engine.testing.js";
-import { HANDS_OVER } from "./operations.js";
+import { LIMIT_SECONDS } from "./operations.js";
 import { BACK, computer, OPERATED, PACE, stackAt, STAYS, type Step, UP } from "./operations.testing.js";
 import type { DeployRecord } from "./records.js";
 
@@ -35,10 +35,16 @@ const over = async (steps: Record<string, readonly Step[]> = {}, options: Over =
 const asks = (daemon: FakeDaemon): (string | undefined)[] => daemon.deploys().map((call) => (call.body as { operation?: { ask: string } }).operation?.ask);
 
 describe("the switch", () => {
-    test("is off: a computer that could take a deploy whole is driven as before, and nothing is written of it", async () => {
-        const { engine, there, daemon } = await over({}, {});
+    test("is on: a computer that can take a deploy whole is handed it with nothing said", async () => {
+        const { engine, there } = await over({}, { pace: PACE });
         const done = await deployed(engine, await stackRepo(root, "shop", [stackAt(60)]));
-        expect(HANDS_OVER).toBe(false);
+        expect(done).toMatchObject({ outcome: "succeeded", operation: { stands: "settled" } });
+        expect([there.begun.length, there.driven.length]).toEqual([1, 0]);
+    });
+
+    test("off, such a computer is driven as before, and nothing is written of it", async () => {
+        const { engine, there, daemon } = await over({}, { handsOver: false });
+        const done = await deployed(engine, await stackRepo(root, "shop", [stackAt(60)]));
         expect(done.outcome).toBe("succeeded");
         expect(done.operation).toBeUndefined();
         expect(asks(daemon)).toEqual([undefined]);
@@ -55,7 +61,7 @@ describe("the switch", () => {
         await first.engine.stop();
         expect((await first.engine.records())[0]).toMatchObject({ outcome: "running", operation: { stands: "open" }, deviceId: "rog" });
         const daemon = fakeDaemon({ devices: [OPERATED], deploy: first.there.answer });
-        const second = engineFixture(root, daemon, first.records, { pace: PACE });
+        const second = engineFixture(root, daemon, first.records, { handsOver: false, pace: PACE });
         await second.engine.start();
         expect(await second.engine.settled(id)).toMatchObject({ outcome: "succeeded", operation: { stands: "settled" } });
         expect(first.there.begun).toHaveLength(1);
@@ -103,8 +109,8 @@ describe("what the computer is given", () => {
         const next = await restack(root, "shop", [stackAt(90)], "two");
         const two = await deployed(engine, next);
         expect(there.begun.map(({ input }) => input.operation)).toEqual([
-            { id: one.id, ask: "start" },
-            { id: two.id, ask: "start", back: { commit: first, envDigest: "e".repeat(64), health: { timeoutSeconds: 60, http: [] }, hooks: { preDeploy: "migrate 60" }, pins: DIGESTS } },
+            { id: one.id, ask: "start", limitSeconds: LIMIT_SECONDS },
+            { id: two.id, ask: "start", limitSeconds: LIMIT_SECONDS, back: { commit: first, envDigest: "e".repeat(64), health: { timeoutSeconds: 60, http: [] }, hooks: { preDeploy: "migrate 60" }, pins: DIGESTS } },
         ]);
         expect(there.begun[1]?.input).toMatchObject({ commit: next, mode: "images", health: { timeoutSeconds: 90 }, hooks: { preDeploy: "migrate 90" } });
         expect(two.operation).toEqual({ stands: "settled", backTo: one.id });
@@ -214,7 +220,7 @@ describe("an answer that is late or missing", () => {
         const good = await deployed(engine, first);
         there.instead.next = (ask) => (ask === "follow" ? refusal(502, "rog did not answer") : undefined);
         const lost = await deployed(engine, next);
-        expect(lost).toMatchObject({ outcome: "failed", error: "rog did not answer", operation: { stands: "lost", backTo: good.id } });
+        expect(lost).toMatchObject({ outcome: "failed", error: expect.stringMatching(/^rog did not answer\. How it ended on the computer is unknown/u), operation: { stands: "lost", backTo: good.id } });
         expect(await engine.records()).toHaveLength(2);
         // still away: left as it is, and the next deploy says why it cannot go either
         there.instead.next = () => refusal(409, "rog is offline");

@@ -212,6 +212,9 @@ const failedWith = ({ id, spec, secretNames }: Sent, error: string, brokenOnMach
     brokenOnMachine,
 });
 
+// Nobody heard how it ended, so the record says that and not that it failed there.
+const unheard = (error: string): string => `${clipped(error).replace(/[.\s]+$/u, "")}. How it ended on the computer is unknown, and it may have come up: check the stack there before you deploy again.`;
+
 const INTERRUPTED: Attempted = { fields: { outcome: "running" }, brokenOnMachine: false, interrupted: true };
 
 // A deploy driven from here, by how the daemon's call ended.
@@ -224,8 +227,10 @@ const drivenTo = (deps: RunDeps, sent: Sent, outcome: ManagedOutcome): Attempted
             return cameUp(sent, outcome.result);
         case "refused":
             return refusedWith(outcome.predates ? SANDBOX_PREDATES_MANAGED : outcome.error, sent.spec, sent.secretNames, sent.id);
-        default:
-            return failedWith(sent, outcome.error, outcome.kind === "machine");
+        case "machine":
+            return failedWith(sent, outcome.error, true);
+        case "lost":
+            return failedWith(sent, unheard(outcome.error), false);
     }
 };
 
@@ -242,7 +247,7 @@ const operatedTo = (deps: RunDeps, sent: Sent, stood: Stood, backTo: string | un
         case "never":
             return { ...failedWith(sent, stood.error ?? NEVER_BEGUN, false), operation: operation("settled") };
         case "lost":
-            return { ...failedWith(sent, stood.error, false), operation: operation("lost") };
+            return { ...failedWith(sent, unheard(stood.error), false), operation: operation("lost") };
         case "over": {
             const { result } = stood;
             const how = result.operation?.state === "succeeded" ? cameUp(sent, result) : failedWith(sent, result.operation?.error ?? "The deploy failed.", true);

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { BOARD_LISTING_MS, daemonDevices, GLANCE_LISTING_MS } from "./device-daemon.js";
+import { daemonDeploys, type DaemonRequest } from "./engine/daemon.js";
 
 const COMPUTERS = ["rog", "z440", "omen", "marta", "jurek", "inwin", "server"];
 
@@ -67,4 +68,25 @@ describe("the sandboxes on each computer", () => {
         daemon.refuse(false);
         expect(await devices.sandboxes?.("rog", BOARD_LISTING_MS)).toEqual([{ name: "rog-2", running: true }]);
     });
+});
+
+// Node's fetch gives up on an answer after five minutes of its own, so a pull or a deploy that took longer was called failed
+// while the computer finished it (2027-01-01).
+test("what may take longer than five minutes is waited for as long as its deadline says, and a read is not", async () => {
+    const asked = new Map<string, boolean | undefined>();
+    const request: DaemonRequest = async (path, init) => {
+        asked.set(path.split("/stacks").at(-1) ?? "", init?.patient === true && init.signal instanceof AbortSignal);
+        return Response.json({ root: "/stacks", stacks: [], stack: "web", path: "/stacks/web", commit: "c", output: "" });
+    };
+    const devices = daemonDevices({ daemon: { request } } as unknown as Parameters<typeof daemonDevices>[0]);
+    await devices.stacks("rog");
+    await devices.op("rog", "web", "pull");
+    await devices.deploy("rog", "web", "shop");
+    expect(Object.fromEntries(asked)).toEqual({ "": false, "/web/ops/pull": true, "/web/deploy": true });
+    asked.clear();
+    const engine = daemonDeploys(request);
+    await engine.stacks("rog");
+    await engine.op("rog", "web", "pull");
+    await engine.deployManaged("rog", "web", { repo: "shop", commit: "c", mode: "images" });
+    expect(Object.fromEntries(asked)).toEqual({ "": false, "/web/ops/pull": true, "/web/deploy-managed": true });
 });

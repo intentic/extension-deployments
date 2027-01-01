@@ -80,7 +80,7 @@ sandbox's own Environment (its image and tools) already had; the tool names and 
   [records.ts](src/server/engine/records.ts) the durable records and activity across stacks; [engine.ts](src/server/engine/engine.ts) and
   [lanes.ts](src/server/engine/lanes.ts) the queue, the lanes, rollback, promotion and restart recovery;
   [run.ts](src/server/engine/run.ts) one attempt (device, grant, owner, then `deploy-managed`);
-  [operations.ts](src/server/engine/operations.ts) a deploy handed to the computer whole, and the switch it is behind;
+  [operations.ts](src/server/engine/operations.ts) a deploy handed to the computer whole, and the switch that turns it off;
   [daemon.ts](src/server/engine/daemon.ts) the client for the primitives and how `deploy-managed`'s status reads;
   [environments.ts](src/server/engine/environments.ts) the board's read and [pipelines.ts](src/server/engine/pipelines.ts)
   those same environments in promotion order; [watch.ts](src/server/engine/watch.ts) the
@@ -212,8 +212,8 @@ and end `refused`; 422 is the machine's own word that the deploy failed there, t
 else leave it unknown, `failed` with no rollback. Before calling it the engine reads the grants (`GET /stack-grants`)
 and refuses an ungranted name itself, naming every name missing.
 
-**A deploy handed to the computer whole** ([operations.ts](src/server/engine/operations.ts), `HANDS_OVER`, off as of
-2026-12-31). `deploy-managed` also takes an `operation`: the deploy record's id, and what to go back to (the last good
+**A deploy handed to the computer whole** ([operations.ts](src/server/engine/operations.ts), `HANDS_OVER`, on since
+2027-01-01). `deploy-managed` also takes an `operation`: the deploy record's id, and what to go back to (the last good
 commit with its `.env` digest, health check, hooks and images by digest). The computer's agent writes it down, carries it
 out, checks health and goes back by itself, whatever becomes of this backend, the sandbox or the link; the engine asks how
 it stands by that id, a minute a call, and has the computer forget it once the outcome is in the records.
@@ -221,15 +221,17 @@ it stands by that id, a minute a call, and has the computer forget it once the o
 - A record handed over carries `operation: { stands, backTo? }`: `open` from before the first call until all of it is
   written down, then `settled`. A restart asks for every `open` one by its id instead of ending it as unknown, and never
   begins it twice. One the computer has none of is handed over again when it is less than an hour old.
-- A computer that does not answer is asked for 90 minutes. The deploy then ends `failed`, with `stands: "lost"`, and is
-  asked for once more before the stack's next deploy, which puts how it really ended in its record.
+- The computer has 30 minutes for a deploy (`LIMIT_SECONDS`), then undoes it.
+- A computer that does not answer is asked for 105 minutes. The deploy then ends `failed`, saying that how it ended is
+  unknown, with `stands: "lost"`, and is asked for once more before the stack's next deploy, which puts how it really
+  ended in its record.
 - A rollback the computer ran by itself is written as the record of its own it has always been, with the same words and
   events. One it could not run (nothing to go back to that it still holds) is set off from here, handed over the same way.
-- An agent that does not advertise `stacks-operations`, and a sandbox that refuses the field, are deployed to as before.
+- An agent that does not advertise `stacks-operations`, and a sandbox that refuses the field, are deployed to as before:
+  one call held open to the end, which has the daemon's 15 minutes. That call, a plain deploy and a `pull` are `patient`
+  (`api.daemon.request`, extension API 2.115.0). Under an older sandbox Node's fetch ends them at five minutes.
 
-To turn it on, once a sandbox and a computer's agent that know operations are both released: set `HANDS_OVER` to `true`,
-run `pnpm verify`, and land the rebuilt `dist/`. It needs no new permission, and turning it off again still settles what
-was handed over meanwhile.
+Both halves it needs are in every release from 1.499.0. Turned off, it still settles what was handed over meanwhile.
 
 The engine's records (`deploys.json`) and its watch's memory (`deploy-watch.json`) live in the extension's state
 directory. A restart ends a deploy left running `failed` ("the sandbox restarted during this deploy") and runs the

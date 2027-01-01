@@ -9672,12 +9672,14 @@ var refusalOf = (status, body) => {
 var segment$1 = encodeURIComponent;
 var daemonDevices = (api, now = Date.now, lists = stackLists(now)) => {
 	const call = async (path, schema, deadlineMs, body) => {
-		const response = await api.daemon.request(path, {
+		const init = {
 			method: body === void 0 ? "GET" : "POST",
 			headers: { "content-type": "application/json" },
 			...body === void 0 ? {} : { body: JSON.stringify(body) },
-			signal: AbortSignal.timeout(deadlineMs)
-		});
+			signal: AbortSignal.timeout(deadlineMs),
+			patient: deadlineMs > READ_DEADLINE_MS$1
+		};
+		const response = await api.daemon.request(path, init);
 		const text = await response.text();
 		if (!response.ok) throw new Error(refusalOf(response.status, text));
 		return schema.parse(JSON.parse(text));
@@ -10060,7 +10062,8 @@ var daemonDeploys = (request, lifetime, lists = stackLists()) => {
 		method: body === void 0 ? "GET" : "POST",
 		headers: { "content-type": "application/json" },
 		...body === void 0 ? {} : { body: JSON.stringify(body) },
-		signal: deadline(ms, signal ?? lifetime)
+		signal: deadline(ms, signal ?? lifetime),
+		patient: ms > READ_DEADLINE_MS
 	}), schema);
 	const device = (id) => `/system/devices/${segment(id)}`;
 	return {
@@ -10075,7 +10078,8 @@ var daemonDeploys = (request, lifetime, lists = stackLists()) => {
 					method: "POST",
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify(input),
-					signal: deadline(DEPLOY_DEADLINE_MS, signal ?? lifetime)
+					signal: deadline(DEPLOY_DEADLINE_MS, signal ?? lifetime),
+					patient: true
 				}));
 			} catch (error) {
 				return {
@@ -10733,10 +10737,12 @@ var deploysStore = (file) => ({
 		return changed;
 	}
 });
+// src/server/engine/operations.ts
+var LIMIT_SECONDS = 1800;
 var PACE = {
 	pauseMs: 2e3,
 	pauseMaxMs: 6e4,
-	patienceMs: 54e5
+	patienceMs: 63e5
 };
 var STARTS_MAX = 3;
 var paused = (ms, lifetime) => new Promise((resolve) => {
@@ -10764,6 +10770,7 @@ var operate = async (deps, handed, first, patienceMs = deps.pace.patienceMs) => 
 		const operation = {
 			id,
 			ask,
+			...ask === "start" ? { limitSeconds: LIMIT_SECONDS } : {},
 			...ask === "start" && handed.back !== void 0 ? { back: handed.back } : {}
 		};
 		const askedAt = deps.now();
@@ -10980,6 +10987,7 @@ var failedWith = ({ id, spec, secretNames }, error, brokenOnMachine) => ({
 	spec,
 	brokenOnMachine
 });
+var unheard = (error) => `${clipped(error).replace(/[.\s]+$/u, "")}. How it ended on the computer is unknown, and it may have come up: check the stack there before you deploy again.`;
 var INTERRUPTED = {
 	fields: { outcome: "running" },
 	brokenOnMachine: false,
@@ -10993,7 +11001,8 @@ var drivenTo = (deps, sent, outcome) => {
 	switch (outcome.kind) {
 		case "deployed": return cameUp(sent, outcome.result);
 		case "refused": return refusedWith(outcome.predates ? SANDBOX_PREDATES_MANAGED : outcome.error, sent.spec, sent.secretNames, sent.id);
-		default: return failedWith(sent, outcome.error, outcome.kind === "machine");
+		case "machine": return failedWith(sent, outcome.error, true);
+		case "lost": return failedWith(sent, unheard(outcome.error), false);
 	}
 };
 var NEVER_BEGUN = "The computer stopped before it had begun this deploy, so nothing was changed there: deploy again.";
@@ -11016,7 +11025,7 @@ var operatedTo = (deps, sent, stood, backTo, letGo) => {
 			operation: operation("settled")
 		};
 		case "lost": return {
-			...failedWith(sent, stood.error, false),
+			...failedWith(sent, unheard(stood.error), false),
 			operation: operation("lost")
 		};
 		case "over": {
@@ -11599,7 +11608,7 @@ var createDeploysEngine = (deps) => {
 		daemon: deps.daemon,
 		git: deps.git,
 		lifetime: deps.lifetime,
-		handsOver: deps.handsOver ?? false,
+		handsOver: deps.handsOver ?? true,
 		pace: deps.pace,
 		now,
 		log: (message) => (deps.logger.info ?? deps.logger.warn)(message)

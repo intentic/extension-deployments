@@ -10,10 +10,14 @@ import type { DeploysDaemon, ManagedOutcome } from "./daemon.js";
    Only a computer whose agent advertises `stacks-operations` is handed one; any other, and a sandbox that does not know
    operations, is deployed to as before (run.ts), which is also what everything does while the switch is off. */
 
-/** THE SWITCH, off (2026-12-31): this extension updates by itself on every sandbox within hours, and the sandbox's and the
-    agent's halves reach theirs with their own releases. Turn it on once both are out, by setting this to `true`, running
-    `pnpm verify` and landing the rebuilt `dist/`. Nothing else changes with it: no permission, no setting, no record. */
-export const HANDS_OVER = false;
+/** THE SWITCH, on since 2027-01-01: the sandbox's and the agent's halves are both in every release from 1.499.0. Off again,
+    every deploy is driven from here as before, and what was handed over meanwhile is still asked for and settled. */
+export const HANDS_OVER = true;
+
+// How long the computer may take over one deploy before it undoes it: a hook that downloads an image of several gigabytes
+// took twelve minutes (2026-12-29). Nothing is held open for it, so it is not bound by how long one call may take, which is
+// where the sandbox's own fourteen minutes come from.
+export const LIMIT_SECONDS = 30 * 60;
 
 export const DEVICE_FEATURE_STACKS_OPERATIONS = "stacks-operations";
 
@@ -25,7 +29,7 @@ export interface Pace {
     // a computer that is away. It is asked for once more before the stack's next deploy, and at the next start.
     readonly patienceMs: number;
 }
-export const PACE: Pace = { pauseMs: 2_000, pauseMaxMs: 60_000, patienceMs: 90 * 60_000 };
+export const PACE: Pace = { pauseMs: 2_000, pauseMaxMs: 60_000, patienceMs: 105 * 60_000 };
 
 // Handed over again after the computer said it never had it: the link dropped under the hand-over, or the agent stopped
 // before it had changed anything.
@@ -91,7 +95,7 @@ export const operate = async (deps: OperateDeps, handed: Handed, first: "start" 
     let last = "The sandbox did not say how the deploy stands on the computer.";
     for (;;) {
         starts += ask === "start" ? 1 : 0;
-        const operation = { id, ask, ...(ask === "start" && handed.back !== undefined ? { back: handed.back } : {}) };
+        const operation = { id, ask, ...(ask === "start" ? { limitSeconds: LIMIT_SECONDS } : {}), ...(ask === "start" && handed.back !== undefined ? { back: handed.back } : {}) };
         const askedAt = deps.now();
         const outcome = await deps.daemon.deployManaged(device, stack, { ...input, operation }, deps.lifetime);
         if (deps.lifetime?.aborted === true && outcome.kind !== "deployed") {
