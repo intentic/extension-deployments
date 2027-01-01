@@ -185,7 +185,7 @@ export interface ManagedOperationWire {
     readonly id: string;
     readonly ask: "start" | "follow" | "collect";
     readonly back?: OperationBackWire | undefined;
-    // How long the computer may take before it undoes it; the sandbox's own fourteen minutes when absent.
+    // How long the computer may take before the deploy has failed; the sandbox's own fourteen minutes when absent.
     readonly limitSeconds?: number | undefined;
 }
 // How it stands: still going (`running`, `going-back`), over (`succeeded`, or `failed`, which `back` says it went back from),

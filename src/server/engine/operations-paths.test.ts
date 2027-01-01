@@ -132,6 +132,24 @@ describe("what the computer is given", () => {
     });
 });
 
+// Its new version may have written what the old one cannot read (2027-01-01), so neither side puts the old one back.
+test("a stack that stays as it is ends failed, with no rollback from the computer or from here", async () => {
+    const stays = { ...stackAt(60), onFailure: "stay" as const };
+    const first = await stackRepo(root, "shop", [stays]);
+    const next = await restack(root, "shop", [stays], "two");
+    const { engine, there } = await over({ [next]: STAYS });
+    await deployed(engine, first);
+    const failed = await deployed(engine, next);
+    expect(failed).toMatchObject({ outcome: "failed", error: "web is unhealthy", operation: { stands: "settled" } });
+    expect(failed.rolledBackTo).toBeUndefined();
+    expect((await engine.records()).map(({ commit }) => commit)).toEqual([next, first]);
+    expect(there.begun.map(({ commit, input }) => [commit, input.operation?.back])).toEqual([
+        [first, undefined],
+        [next, undefined],
+    ]);
+    expect(there.driven).toEqual([]);
+});
+
 describe("while it runs", () => {
     test("the work is let go of once the computer has it, and going back shows as it shows today", async () => {
         const first = await stackRepo(root, "shop", [stackAt(60)]);

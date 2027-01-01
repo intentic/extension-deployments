@@ -221,7 +221,9 @@ it stands by that id, a minute a call, and has the computer forget it once the o
 - A record handed over carries `operation: { stands, backTo? }`: `open` from before the first call until all of it is
   written down, then `settled`. A restart asks for every `open` one by its id instead of ending it as unknown, and never
   begins it twice. One the computer has none of is handed over again when it is less than an hour old.
-- The computer has 30 minutes for a deploy (`LIMIT_SECONDS`), then undoes it.
+- The computer has 30 minutes for a deploy (`LIMIT_SECONDS`), then it has failed like any other. Under `onFailure: "stay"`
+  the computer is given nothing to go back to: a version whose containers compose had begun on stays as it is, and before
+  that the old one was never stopped.
 - A computer that does not answer is asked for 105 minutes. The deploy then ends `failed`, saying that how it ended is
   unknown, with `stands: "lost"`, and is asked for once more before the stack's next deploy, which puts how it really
   ended in its record.

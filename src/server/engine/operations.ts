@@ -14,8 +14,8 @@ import type { DeploysDaemon, ManagedOutcome } from "./daemon.js";
     every deploy is driven from here as before, and what was handed over meanwhile is still asked for and settled. */
 export const HANDS_OVER = true;
 
-// How long the computer may take over one deploy before it undoes it: a hook that downloads an image of several gigabytes
-// took twelve minutes (2026-12-29). Nothing is held open for it, so it is not bound by how long one call may take, which is
+// How long the computer may take over one deploy before it has failed, which goes back or stays as `onFailure` says: a hook
+// that downloads an image of several gigabytes took twelve minutes (2026-12-29). Nothing is held open for it, so it is not bound by how long one call may take, which is
 // where the sandbox's own fourteen minutes come from.
 export const LIMIT_SECONDS = 30 * 60;
 
